@@ -40,6 +40,13 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     [ModMenuSetting("Spectate On Boss Death", "Dead players watch the others until the boss or everyone dies")]
     public bool SpectateOnBossDeath { get; set; } = true;
 
+    /// <summary>
+    /// Whether a player left outside an arena whose doors close is moved to a teammate inside.
+    /// </summary>
+    [SettingAlias("arenateleport", "arena")]
+    [ModMenuSetting("Arena Teleport", "Players left outside a closing arena are moved to their teammate inside")]
+    public bool ArenaTeleport { get; set; } = true;
+
     /// <inheritdoc />
     [SettingAlias("pvp")]
     [ModMenuSetting("PvP", "Player versus Player damage")]

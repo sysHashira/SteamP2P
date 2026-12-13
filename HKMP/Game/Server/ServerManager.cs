@@ -526,7 +526,7 @@ internal abstract class ServerManager : IServerManager {
                     entitySpawnList.Add(entitySpawn);
                 }
 
-                Logger.Info($"Sending that entity '{entityKey.EntityId}' is already in scene to '{playerData.Id}'");
+                Logger.Debug($"Sending that entity '{entityKey.EntityId}' is already in scene to '{playerData.Id}'");
 
                 var entityUpdate = new EntityUpdate {
                     Id = entityKey.EntityId
@@ -1586,7 +1586,7 @@ internal abstract class ServerManager : IServerManager {
             return;
         }
 
-        Logger.Info($"Save update from ({id}, {playerData.Username}), index: {packet.SaveDataIndex}");
+        Logger.Debug($"Save update from ({id}, {playerData.Username}), index: {packet.SaveDataIndex}");
 
         // Find the properties for syncing this save update, based on whether it is a geo rock, player data or 
         // persistent bool/int item

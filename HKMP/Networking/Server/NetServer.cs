@@ -213,7 +213,12 @@ internal class NetServer : INetServer {
                     client = CreateNewClient(dtlsServerClient);
                 }
 
+                var processStopwatch = Stopwatch.StartNew();
                 HandleClientPackets(client, packets);
+                if (processStopwatch.ElapsedMilliseconds > 1000) {
+                    Logger.Warn(
+                        $"Handling packets from client {client.Id} took {processStopwatch.ElapsedMilliseconds} ms, other clients were not processed meanwhile");
+                }
             }
         }
     }
@@ -229,10 +234,10 @@ internal class NetServer : INetServer {
         netServerClient.ChunkSender.Start();
 
         netServerClient.ConnectionManager.ConnectionRequestEvent += OnConnectionRequest;
-        netServerClient.ConnectionManager.ConnectionTimeoutEvent += () => HandleClientTimeout(netServerClient);
+        netServerClient.ConnectionManager.ConnectionTimeoutEvent += () => HandleClientTimeout(netServerClient, "connection was not finished in time");
         netServerClient.ConnectionManager.StartAcceptingConnection();
 
-        netServerClient.UpdateManager.TimeoutEvent += () => HandleClientTimeout(netServerClient);
+        netServerClient.UpdateManager.TimeoutEvent += () => HandleClientTimeout(netServerClient, "no packets received for 5 seconds");
         netServerClient.UpdateManager.StartUpdates();
 
         _clientsByPeer.TryAdd(dtlsServerClient.Peer, netServerClient);
@@ -246,7 +251,8 @@ internal class NetServer : INetServer {
     /// to the client.
     /// </summary>
     /// <param name="client">The client that timed out.</param>
-    private void HandleClientTimeout(NetServerClient client) {
+    /// <param name="reason">Which timeout fired, for the log.</param>
+    private void HandleClientTimeout(NetServerClient client, string reason) {
         var id = client.Id;
 
         // Only execute the client timeout callback if the client is registered and thus has an ID
@@ -259,7 +265,7 @@ internal class NetServer : INetServer {
         _clientsByPeer.TryRemove(client.Peer, out _);
         _clientsById.TryRemove(id, out _);
 
-        Logger.Info($"Client {id} timed out");
+        Logger.Info($"Client {id} timed out ({reason})");
     }
 
     /// <summary>

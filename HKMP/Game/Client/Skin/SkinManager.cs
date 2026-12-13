@@ -30,6 +30,147 @@ internal class SkinManager {
     }
 
     /// <summary>
+    /// Custom Knight skins by their network ID (derived from the skin name), or null if not indexed yet.
+    /// </summary>
+    private Dictionary<byte, CustomKnightBridge.SkinInfo> _customKnightIndex;
+
+    /// <summary>
+    /// Loaded textures of Custom Knight skins by network ID.
+    /// </summary>
+    private readonly Dictionary<byte, PlayerSkin> _customKnightSkins = new();
+
+    /// <summary>
+    /// Whether Custom Knight manages the skins: it skins the local knight and its skins are synced by name.
+    /// </summary>
+    public static bool UsesCustomKnight => CustomKnightBridge.IsAvailable;
+
+    /// <summary>
+    /// Get the network skin ID of a Custom Knight skin: a hash of its name in 1..255, so the same skin gets the
+    /// same ID on every client regardless of which other skins are installed. The default skin is 0.
+    /// </summary>
+    public static byte GetNetworkSkinId(string customKnightSkinId) {
+        if (string.IsNullOrEmpty(customKnightSkinId) || customKnightSkinId == CustomKnightBridge.DefaultSkinId) {
+            return 0;
+        }
+
+        // FNV-1a over the lower-case name
+        var hash = 2166136261u;
+        foreach (var c in customKnightSkinId.ToLowerInvariant()) {
+            hash ^= c;
+            hash *= 16777619u;
+        }
+
+        return (byte) (hash % 255 + 1);
+    }
+
+    /// <summary>
+    /// Get the Custom Knight skins with their network IDs, default skin first. Empty if Custom Knight is absent.
+    /// </summary>
+    public List<KeyValuePair<byte, CustomKnightBridge.SkinInfo>> GetCustomKnightSkins() {
+        var result = new List<KeyValuePair<byte, CustomKnightBridge.SkinInfo>>();
+        var index = GetCustomKnightIndex();
+        if (index == null) {
+            return result;
+        }
+
+        result.Add(new KeyValuePair<byte, CustomKnightBridge.SkinInfo>(
+            0, new CustomKnightBridge.SkinInfo(CustomKnightBridge.DefaultSkinId, CustomKnightBridge.DefaultSkinId)
+        ));
+        foreach (var pair in index) {
+            result.Add(pair);
+        }
+
+        return result;
+    }
+
+    private Dictionary<byte, CustomKnightBridge.SkinInfo> GetCustomKnightIndex() {
+        if (_customKnightIndex != null || !UsesCustomKnight) {
+            return _customKnightIndex;
+        }
+
+        var skins = CustomKnightBridge.GetSkins();
+        if (skins.Count == 0) {
+            // Custom Knight has not loaded its skins yet, try again later
+            return null;
+        }
+
+        var index = new Dictionary<byte, CustomKnightBridge.SkinInfo>();
+        foreach (var skin in skins) {
+            var networkId = GetNetworkSkinId(skin.Id);
+            if (networkId == 0) {
+                continue;
+            }
+
+            if (index.TryGetValue(networkId, out var other)) {
+                Logger.Warn($"Custom Knight skins '{other.Id}' and '{skin.Id}' share network ID {networkId}, " +
+                            $"'{skin.Id}' cannot be shown to other players");
+                continue;
+            }
+
+            index[networkId] = skin;
+        }
+
+        Logger.Info($"Indexed {index.Count} Custom Knight skins for multiplayer");
+        _customKnightIndex = index;
+        return index;
+    }
+
+    /// <summary>
+    /// Try to get the textures of the Custom Knight skin with the given network ID, loading them on first use.
+    /// </summary>
+    private bool TryGetCustomKnightSkin(byte networkId, out PlayerSkin playerSkin) {
+        if (_customKnightSkins.TryGetValue(networkId, out playerSkin)) {
+            return true;
+        }
+
+        var index = GetCustomKnightIndex();
+        if (index == null || !index.TryGetValue(networkId, out var info)) {
+            return false;
+        }
+
+        playerSkin = LoadCustomKnightSkin(info.Id);
+        if (playerSkin == null) {
+            return false;
+        }
+
+        _customKnightSkins[networkId] = playerSkin;
+        return true;
+    }
+
+    /// <summary>
+    /// Load the knight and sprint textures of a Custom Knight skin, or null if it has neither.
+    /// </summary>
+    private static PlayerSkin LoadCustomKnightSkin(string customKnightSkinId) {
+        var playerSkin = new PlayerSkin();
+        var knight = LoadTextureFromBytes(CustomKnightBridge.GetSkinFile(customKnightSkinId, "Knight.png"));
+        if (knight != null) {
+            playerSkin.SetKnightTexture(knight);
+        }
+
+        var sprint = LoadTextureFromBytes(CustomKnightBridge.GetSkinFile(customKnightSkinId, "Sprint.png"));
+        if (sprint != null) {
+            playerSkin.SetSprintTexture(sprint);
+        }
+
+        if (!playerSkin.HasKnightTexture && !playerSkin.HasSprintTexture) {
+            Logger.Warn($"Custom Knight skin '{customKnightSkinId}' has no Knight.png or Sprint.png");
+            return null;
+        }
+
+        Logger.Info($"Loaded Custom Knight skin '{customKnightSkinId}' for other players");
+        return playerSkin;
+    }
+
+    private static Texture2D LoadTextureFromBytes(byte[] bytes) {
+        if (bytes == null || bytes.Length == 0) {
+            return null;
+        }
+
+        var texture = new Texture2D(1, 1);
+        return texture.LoadImage(bytes, true) ? texture : null;
+    }
+
+    /// <summary>
     /// Register hooks for skin-related operations.
     /// </summary>
     public void RegisterHooks() {
@@ -52,7 +193,15 @@ internal class SkinManager {
         // If we haven't saved the default skin already
         if (_defaultPlayerSkin == null) {
             Logger.Debug("Storing default player skin");
-            StoreDefaultPlayerSkin(HeroController.instance);
+            if (UsesCustomKnight) {
+                // Custom Knight may already have skinned the local knight, so take the vanilla textures from its
+                // default skin instead of from the hero
+                _defaultPlayerSkin = LoadCustomKnightSkin(CustomKnightBridge.DefaultSkinId);
+            }
+
+            if (_defaultPlayerSkin == null) {
+                StoreDefaultPlayerSkin(HeroController.instance);
+            }
         }
 
         InitializeSpritesOnLocalPlayer(HeroController.instance.gameObject);
@@ -94,7 +243,7 @@ internal class SkinManager {
 
         var playerSkin = _defaultPlayerSkin;
 
-        if (skinId != 0) {
+        if (skinId != 0 && !TryGetCustomKnightSkin(skinId, out playerSkin)) {
             if (!_playerSkins.TryGetValue(skinId, out playerSkin)) {
                 Logger.Warn($"Tried to update skin with ID: {skinId}, but there was no such skin loaded");
 
@@ -135,6 +284,11 @@ internal class SkinManager {
     /// </summary>
     /// <param name="skinId">The ID of the skin to apply.</param>
     public void UpdateLocalPlayerSkin(byte skinId) {
+        if (UsesCustomKnight) {
+            // Custom Knight skins the local knight itself
+            return;
+        }
+
         var heroController = HeroController.instance;
         if (heroController == null) {
             Logger.Warn("Tried to update local player skin, but HeroController instance is null");
@@ -162,6 +316,10 @@ internal class SkinManager {
     /// Reset the local player skin to the default skin.
     /// </summary>
     public void ResetLocalPlayerSkin() {
+        if (UsesCustomKnight) {
+            return;
+        }
+
         UpdateLocalPlayerSkin(0);
     }
 

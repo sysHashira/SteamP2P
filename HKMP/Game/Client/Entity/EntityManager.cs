@@ -110,6 +110,29 @@ internal class EntityManager {
     }
 
     /// <summary>
+    /// Get the game objects of the registered battle gates (arena doors) as visible on this client: the host object
+    /// if we simulate it, otherwise the client copy that mirrors the scene host.
+    /// </summary>
+    public List<UnityEngine.GameObject> GetVisibleBattleGates() {
+        var gates = new List<UnityEngine.GameObject>();
+        foreach (var entity in _entities.Values) {
+            if (entity.Type != EntityType.BattleGate) {
+                continue;
+            }
+
+            var host = entity.Object.Host;
+            var client = entity.Object.Client;
+            if (host != null && host.activeInHierarchy) {
+                gates.Add(host);
+            } else if (client != null && client.activeInHierarchy) {
+                gates.Add(client);
+            }
+        }
+
+        return gates;
+    }
+
+    /// <summary>
     /// Try to get the type of the registered entity that the given game object (or one of its parents) is the host
     /// or client object of.
     /// </summary>
@@ -139,7 +162,12 @@ internal class EntityManager {
         IsSceneHost = true;
 
         foreach (var entity in _entities.Values) {
-            entity.InitializeHost();
+            // One broken entity must not stop the others and the scene host setup below
+            try {
+                entity.InitializeHost();
+            } catch (Exception e) {
+                Logger.Error($"Could not initialize entity '{entity.Id}' as host:\n{e}");
+            }
         }
         
         IsSceneHostDetermined = true;
@@ -156,7 +184,11 @@ internal class EntityManager {
         IsSceneHost = false;
 
         foreach (var entity in _entities.Values) {
-            entity.InitializeClient();
+            try {
+                entity.InitializeClient();
+            } catch (Exception e) {
+                Logger.Error($"Could not initialize entity '{entity.Id}' as client:\n{e}");
+            }
         }
         
         IsSceneHostDetermined = true;
@@ -173,7 +205,11 @@ internal class EntityManager {
         IsSceneHost = true;
 
         foreach (var entity in _entities.Values) {
-            entity.MakeHost();
+            try {
+                entity.MakeHost();
+            } catch (Exception e) {
+                Logger.Error($"Could not make entity '{entity.Id}' a host entity:\n{e}");
+            }
         }
     }
 

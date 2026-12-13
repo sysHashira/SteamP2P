@@ -681,7 +681,7 @@ internal class SaveManager {
     /// </summary>
     /// <param name="saveUpdate">The save update that was received.</param>
     public void UpdateSaveWithData(SaveUpdate saveUpdate) {
-        Logger.Info($"Received save update for index: {saveUpdate.SaveDataIndex}");
+        Logger.Debug($"Received save update for index: {saveUpdate.SaveDataIndex}");
 
         var index = saveUpdate.SaveDataIndex;
         var value = saveUpdate.Value;
@@ -725,7 +725,7 @@ internal class SaveManager {
                 return;
             }
 
-            Logger.Info($"Received save update ({index}, {name})");
+            Logger.Debug($"Received save update ({index}, {name})");
 
             var decodedObject = DecodeSaveDataValue(name, encodedValue);
 

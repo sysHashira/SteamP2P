@@ -47,6 +47,19 @@ internal static class MenuLocalization {
         ["Dead players watch the others until the boss or everyone dies"] =
             "Павший в бою с боссом наблюдает за напарником, пока не умрёт босс или все",
 
+        ["Default"] = "Стандартный",
+        ["Invite Steam Friends"] = "Пригласить друзей Steam",
+        ["Opens the Steam overlay to invite friends while you host"] =
+            "Открывает оверлей Steam для приглашения друзей, пока ты хостишь",
+        ["Start hosting with Steam P2P first to invite friends"] =
+            "Чтобы пригласить друзей, сначала начни хостить с включённым Steam P2P",
+        ["Custom Knight skin, also shown to other players"] = "Скин Custom Knight, его видят и другие игроки",
+        ["Custom Knight skin, not shown to other players on this server"] =
+            "Скин Custom Knight, на этом сервере другие игроки его не видят",
+        ["Arena Teleport"] = "Перенос в арену",
+        ["Players left outside a closing arena are moved to their teammate inside"] =
+            "Если двери арены закрылись, оставшийся снаружи переносится к напарнику внутрь",
+
         // Server settings: HKMP
         ["PvP"] = "PvP",
         ["Player versus Player damage"] = "Урон игроков друг по другу",

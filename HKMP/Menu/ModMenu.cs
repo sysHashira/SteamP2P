@@ -2,9 +2,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Hkmp.Game;
 using Hkmp.Game.Client;
+using Hkmp.Game.Client.Skin;
 using Hkmp.Game.Server;
 using Hkmp.Game.Settings;
 using Hkmp.Networking.Client;
@@ -111,6 +113,16 @@ internal class ModMenu {
     private bool _skinHorizontalOptionEnabled;
 
     /// <summary>
+    /// The Custom Knight skins shown in the skin option (default first), or null if Custom Knight is not used.
+    /// </summary>
+    private List<CustomKnightBridge.SkinInfo> _customKnightSkins;
+
+    /// <summary>
+    /// The network skin ID last sent to the server for the Custom Knight skin.
+    /// </summary>
+    private byte _lastSentSkinId;
+
+    /// <summary>
     /// Constructs the mod menu class for HKMP.
     /// </summary>
     /// <param name="modSettings">The mod settings for HKMP.</param>
@@ -148,8 +160,12 @@ internal class ModMenu {
             _teamHorizontalOption?.SetOptionTo((int) team);
         };
         _clientManager.SkinChangedEvent += skinId => {
-            _skinHorizontalOption?.SetOptionTo(skinId);
+            if (_customKnightSkins == null) {
+                _skinHorizontalOption?.SetOptionTo(skinId);
+            }
         };
+        _netClient.DisconnectEvent += () => _lastSentSkinId = 0;
+        CustomKnightBridge.SubscribeSkinChanged(OnCustomKnightSkinChanged);
         _clientManager.ServerSettingsChangedEvent += newSettings => {
             if (newSettings.TeamsEnabled != _teamHorizontalOptionEnabled) {
                 ModifyTeamHorizontalOption(newSettings.TeamsEnabled);
@@ -198,6 +214,22 @@ internal class ModMenu {
                         Text = MenuLocalization.T("Menu for changing the settings of the server for authorized players")
                     }
                 });
+
+                c.AddMenuButton("Invite Steam Friends", new MenuButtonConfig {
+                    Label = MenuLocalization.T("Invite Steam Friends"),
+                    SubmitAction = _ => {
+                        if (!Hkmp.Networking.Steam.SteamLobby.OpenInviteDialog()) {
+                            Hkmp.Ui.UiManager.InternalChatBox?.AddMessage(
+                                MenuLocalization.T("Start hosting with Steam P2P first to invite friends")
+                            );
+                        }
+                    },
+                    Proceed = false,
+                    CancelAction = _ => UIManager.instance.UIGoToDynamicMenu(modListMenu),
+                    Description = new DescriptionInfo {
+                        Text = MenuLocalization.T("Opens the Steam overlay to invite friends while you host")
+                    }
+                });
             }
         );
 
@@ -235,18 +267,30 @@ internal class ModMenu {
                 );
                 ModifyTeamHorizontalOption(false);
 
-                var skinOptions = new string[256];
-                for (var i = 0; i < 256; i++) {
-                    skinOptions[i] = i.ToString();
+                string[] skinOptions;
+                Func<int> currentSkinOption = () => 0;
+                _customKnightSkins = SkinManager.UsesCustomKnight ? GetCustomKnightSkinList() : null;
+                if (_customKnightSkins != null) {
+                    skinOptions = _customKnightSkins
+                        .Select(skin => skin.Id == CustomKnightBridge.DefaultSkinId
+                            ? MenuLocalization.T("Default")
+                            : skin.Name)
+                        .ToArray();
+                    currentSkinOption = GetCurrentCustomKnightSkinOption;
+                } else {
+                    skinOptions = new string[256];
+                    for (var i = 0; i < 256; i++) {
+                        skinOptions[i] = i.ToString();
+                    }
                 }
-                
+
                 c.AddHorizontalOption(
                     "SkinOption",
                     new HorizontalOptionConfig {
                         Options = skinOptions,
                         Label = MenuLocalization.T("Skin"),
                         ApplySetting = (_, _) => { },
-                        RefreshSetting = (s, _) => s.optionList.SetOptionTo(0),
+                        RefreshSetting = (s, _) => s.optionList.SetOptionTo(currentSkinOption()),
                         CancelAction = _ => UIManager.instance.UIGoToDynamicMenu(_hkmpMenu),
                         Description = new DescriptionInfo {
                             Text = ""
@@ -556,6 +600,32 @@ internal class ModMenu {
         string description;
         MenuSetting.ApplySetting applySetting;
 
+        if (_customKnightSkins != null) {
+            // Custom Knight skins the local knight at any time; the server setting only decides whether other
+            // players see it
+            applySetting = (_, i) => {
+                if (i >= 0 && i < _customKnightSkins.Count) {
+                    CustomKnightBridge.SetSkin(_customKnightSkins[i].Id);
+                }
+            };
+
+            description = allowSkins
+                ? MenuLocalization.T("Custom Knight skin, also shown to other players")
+                : MenuLocalization.T("Custom Knight skin, not shown to other players on this server");
+
+            _skinHorizontalOption.menuSetting.customApplySetting = applySetting;
+            _skinHorizontalOption.gameObject.transform.Find("Description").GetComponent<Text>().text = description;
+            _skinHorizontalOptionEnabled = allowSkins;
+
+            if (allowSkins) {
+                // This runs while the connection is being set up, before the client can handle the server's
+                // reply, so send the skin a moment later
+                MonoBehaviourUtil.Instance.StartCoroutine(RunActionWithDelay(SendCustomKnightSkin, 2f));
+            }
+
+            return;
+        }
+
         if (allowSkins) {
             applySetting = (_, i) => {
                 if (_netClient.IsConnected) {
@@ -579,6 +649,56 @@ internal class ModMenu {
         _skinHorizontalOption.gameObject.transform.Find("Description").GetComponent<Text>().text = description;
 
         _skinHorizontalOptionEnabled = allowSkins;
+    }
+
+    /// <summary>
+    /// Get the Custom Knight skins for the skin option, default skin first.
+    /// </summary>
+    private static List<CustomKnightBridge.SkinInfo> GetCustomKnightSkinList() {
+        var skins = CustomKnightBridge.GetSkins();
+        if (skins.Count == 0) {
+            return null;
+        }
+
+        var list = new List<CustomKnightBridge.SkinInfo> {
+            new(CustomKnightBridge.DefaultSkinId, CustomKnightBridge.DefaultSkinId)
+        };
+        list.AddRange(skins.Where(skin => skin.Id != CustomKnightBridge.DefaultSkinId));
+        return list;
+    }
+
+    private int GetCurrentCustomKnightSkinOption() {
+        var current = CustomKnightBridge.GetCurrentSkinId();
+        var index = _customKnightSkins?.FindIndex(skin => skin.Id == current) ?? -1;
+        return index < 0 ? 0 : index;
+    }
+
+    /// <summary>
+    /// Called when the Custom Knight skin changed, from our skin option or from Custom Knight's own menu.
+    /// </summary>
+    private void OnCustomKnightSkinChanged() {
+        if (_customKnightSkins != null) {
+            _skinHorizontalOption?.SetOptionTo(GetCurrentCustomKnightSkinOption());
+        }
+
+        SendCustomKnightSkin();
+    }
+
+    /// <summary>
+    /// Tell the server which Custom Knight skin we wear, so other players see it.
+    /// </summary>
+    private void SendCustomKnightSkin() {
+        if (!SkinManager.UsesCustomKnight || !_netClient.IsConnected || !_skinHorizontalOptionEnabled) {
+            return;
+        }
+
+        var skinId = SkinManager.GetNetworkSkinId(CustomKnightBridge.GetCurrentSkinId());
+        if (skinId == _lastSentSkinId) {
+            return;
+        }
+
+        _lastSentSkinId = skinId;
+        _netClient.UpdateManager.AddPlayerSettingUpdate(skinId: skinId);
     }
 
     /// <summary>

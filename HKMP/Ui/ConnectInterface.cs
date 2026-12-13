@@ -275,6 +275,12 @@ internal class ConnectInterface {
         var portString = _portInput.GetInput();
 
         var parsedPort = int.TryParse(portString, out var port);
+        if ((!parsedPort || port == 0) && address.StartsWith(Hkmp.Networking.PeerId.SteamPrefix)) {
+            // The port is not used for Steam connections
+            port = DefaultSteamPort;
+            parsedPort = true;
+        }
+
         if (!parsedPort || port == 0) {
             // Let the user know that the entered port is incorrect
             SetFeedbackText(Color.red, "Failed to connect:\nYou must enter a valid port");
@@ -301,6 +307,21 @@ internal class ConnectInterface {
         _connectionButton.SetInteractable(false);
 
         ConnectButtonPressed?.Invoke(address, port, username);
+    }
+
+    /// <summary>
+    /// Port passed along for Steam connections, where the port is not used.
+    /// </summary>
+    private const int DefaultSteamPort = 26950;
+
+    /// <summary>
+    /// Connect to the given address as if it was entered and the connect button was pressed. Used for joining a
+    /// friend through Steam.
+    /// </summary>
+    public void ConnectToAddress(string address) {
+        _addressInput.SetInput(address);
+        SetFeedbackText(Color.white, "Joining friend through Steam...");
+        OnConnectButtonPressed();
     }
 
     /// <summary>

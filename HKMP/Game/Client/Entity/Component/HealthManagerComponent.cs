@@ -69,9 +69,9 @@ internal class HealthManagerComponent : EntityComponent {
 
         if (self == _healthManager.Client) {
             if (!_allowDeath) {
-                Logger.Info("HealthManager Die was called on client entity");
+                Logger.Debug("HealthManager Die was called on client entity");
             } else {
-                Logger.Info("HealthManager Die was called on client entity, but it is allowed death");
+                Logger.Debug("HealthManager Die was called on client entity, but it is allowed death");
 
                 orig(self, attackDirection, attackType, ignoreEvasion);
 

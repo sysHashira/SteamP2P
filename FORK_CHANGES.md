@@ -41,3 +41,29 @@ Game and Modding API binaries are not included and must not be committed. Copy
 `HKMP/LocalBuildProperties_example.props` to `HKMP/LocalBuildProperties.props` and point `References` to the
 `hollow_knight_Data/Managed` folder of Hollow Knight 1.5.78 (Steam beta branch `1.5.78.11833`) with the Modding API
 installed.
+
+## Custom Knight integration
+
+- `Game/Client/Skin/CustomKnightBridge.cs` (new): optional reflection bridge to Custom Knight (MIT, PrashantMohta); HKMP works without it.
+- `SkinManager`: when Custom Knight is present, its skins are synced by name (network ID = FNV-1a hash of the skin folder name, 1..255; default skin = 0) and their Knight/Sprint textures are loaded on demand for remote players. Custom Knight alone skins the local knight.
+- `ModMenu`: the client skin option lists Custom Knight skins and switches them; skin changes from Custom Knight's own menu are sent to the server.
+
+## Arena teleport
+
+- `Game/Client/ArenaTeleportManager.cs` (new): when a synced Battle Gate closes, a player outside the arena (the side without living enemies) is moved to a teammate inside. Setting `ArenaTeleport`.
+
+## Steam lobbies
+
+- `Networking/Steam/SteamLobby.cs` (new): the host creates a friends-only Steam lobby (with lobby data `hkmp_host` and rich presence `connect`) when hosting over Steam P2P, and leaves it when the server stops. Joining through the friends list, an invite or `+connect_lobby` on the command line enters the lobby, reads the host's SteamID, leaves the lobby and connects to `steam:<id>`.
+- `UiManager`/`ConnectInterface`: Steam join requests open the multiplayer menu and connect (kept pending while in-game); the port may be empty for `steam:` addresses.
+- `ModMenu`: "Invite Steam Friends" button opens the Steam overlay invite dialog.
+- Also fixed: a destroyed host object no longer aborts scene host initialization (`Entity.InitializeHost`, per-entity try/catch in `EntityManager`); the Custom Knight skin is sent 2 s after connecting.
+
+## Fixes from the 13.12 co-op session logs
+- Scene host transfer: `Entity.MakeHost` no longer throws when the host object was already destroyed
+  (killed enemy, removed CameraLockArea); `EntityManager.BecomeSceneHost` isolates per-entity failures, so one
+  broken entity no longer leaves the rest of the scene frozen for the new scene host.
+- Very frequent entity/save/collider messages moved from Info to Debug (ModLogs were ~22 MB per session and
+  every line costs a stack walk plus a file write on the main thread).
+- Server diagnostics: client timeouts now log which timer fired, and packet handling that takes over 1 s is
+  logged as a warning (to track the simultaneous timeout of all clients seen after a server restart).

@@ -300,7 +300,7 @@ internal class Entity {
                     StateIndex = i,
                     ActionIndex = j
                 };
-                Logger.Info(
+                Logger.Debug(
                     $"Created hooked action: {action.GetType()}, {_fsms.Host.IndexOf(fsm)}, {stateName}, {j}");
 
                 if (_hookedTypes.Add(action.GetType())) {
@@ -564,7 +564,7 @@ internal class Entity {
             return;
         }
 
-        Logger.Info(
+        Logger.Debug(
             $"Entity ({Id}, {Type}) hooked action: {self.Fsm.Name}, {self.State.Name}, {self.GetType()} ({hookedEntityAction.FsmIndex}, {hookedEntityAction.StateIndex}, {hookedEntityAction.ActionIndex})");
 
         var networkData = new EntityNetworkData {
@@ -684,7 +684,7 @@ internal class Entity {
         if (newActive != _lastIsActive) {
             _lastIsActive = newActive;
 
-            Logger.Info($"Entity '{Object.Host.name}' changed active: {newActive}");
+            Logger.Debug($"Entity '{Object.Host.name}' changed active: {newActive}");
 
             _netClient.UpdateManager.UpdateEntityIsActive(
                 Id,
@@ -838,7 +838,7 @@ internal class Entity {
             return;
         }
 
-        Logger.Info($"Entity '{Object.Host.name}' sends animation: {clip.name}, {animationId}, {clip.wrapMode}");
+        Logger.Debug($"Entity '{Object.Host.name}' sends animation: {clip.name}, {animationId}, {clip.wrapMode}");
         _netClient.UpdateManager.UpdateEntityAnimation(
             Id,
             animationId,
@@ -888,6 +888,16 @@ internal class Entity {
     /// Initializes the entity when the client user is the scene host.
     /// </summary>
     public void InitializeHost() {
+        // The host object may already be destroyed by the game (e.g. an enemy removed while the scene loaded)
+        if (Object.Host == null) {
+            Logger.Info($"Host object of entity ({Id}, {Type}) was destroyed, not initializing it as host");
+
+            _isControlled = false;
+            _isSceneHostDetermined = true;
+            ActivateGameObject.DoActivateGameObject -= OnDoActivateGameObject;
+            return;
+        }
+
         Object.Host.SetActive(_originalIsActive);
 
         // Also update the last active variable to account for this potential change
@@ -941,6 +951,20 @@ internal class Entity {
             }
 
             Logger.Debug("  Client object null, enabling host object and returning");
+            return;
+        }
+
+        // The host object can already be destroyed (e.g. a killed enemy or a removed camera lock), in which case
+        // there is nothing to take over: hide the puppet and stop controlling this entity
+        if (Object.Host == null) {
+            Object.Client.SetActive(false);
+
+            _isControlled = false;
+            foreach (var component in _components.Values) {
+                component.IsControlled = false;
+            }
+
+            Logger.Debug("  Host object destroyed, disabling client object and returning");
             return;
         }
 
@@ -1181,7 +1205,7 @@ internal class Entity {
             return;
         }
 
-        Logger.Info($"Entity '{Object.Client.name}' received animation: {animationId}, {clipName}, {wrapMode}");
+        Logger.Debug($"Entity '{Object.Client.name}' received animation: {animationId}, {clipName}, {wrapMode}");
 
         // All paths lead to calling the Play method of the sprite animator that is hooked, so we allow the call
         // through the hook
@@ -1243,7 +1267,7 @@ internal class Entity {
     /// <param name="active">The new value for active.</param>
     public void UpdateIsActive(bool active) {
         if (Object.Client != null) {
-            Logger.Info($"Entity '{Object.Client.name}' received active: {active}");
+            Logger.Debug($"Entity '{Object.Client.name}' received active: {active}");
             Object.Client.SetActive(active);
         } else {
             Logger.Warn($"Entity ({Id}, {Type}) could not update active, because client object is null");
@@ -1288,7 +1312,7 @@ internal class Entity {
                 var state = fsm.FsmStates[stateIndex];
                 var action = state.Actions[actionIndex];
                 
-                Logger.Info($"Received entity network data for FSM: {fsm.Fsm.Name}, {state.Name}, {actionIndex} ({action.GetType()})");
+                Logger.Debug($"Received entity network data for FSM: {fsm.Fsm.Name}, {state.Name}, {actionIndex} ({action.GetType()})");
 
                 EntityFsmActions.ApplyNetworkDataFromAction(data, action);
 

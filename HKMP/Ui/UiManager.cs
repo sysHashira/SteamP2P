@@ -242,7 +242,15 @@ internal class UiManager : IUiManager {
             orig(self);
 
             TryAddMultiplayerScreen();
+            Hkmp.Networking.Steam.SteamLobby.Initialize();
+            TryJoinPendingSteamHost();
         };
+
+        Hkmp.Networking.Steam.SteamLobby.JoinHostRequested += hostId => {
+            _pendingSteamHost = hostId;
+            TryJoinPendingSteamHost();
+        };
+        Hkmp.Networking.Steam.SteamLobby.Initialize();
         
         TryAddMultiplayerScreen();
 
@@ -484,6 +492,51 @@ internal class UiManager : IUiManager {
             nav.selectOnUp = UM.mainMenuButtons.startButton;
             startMultiBtnMenuBtn.navigation = nav;
         }
+    }
+
+    /// <summary>
+    /// SteamID64 of a host that the user asked to join through Steam, or 0 if none.
+    /// </summary>
+    private ulong _pendingSteamHost;
+
+    /// <summary>
+    /// Join the host requested through Steam if we are in the main menu, otherwise keep it pending until we are.
+    /// </summary>
+    private void TryJoinPendingSteamHost() {
+        if (_pendingSteamHost == 0) {
+            return;
+        }
+
+        if (_netClient.IsConnected) {
+            Logger.Info("Ignoring Steam join request, already connected");
+            InternalChatBox?.AddMessage("Ты уже в мультиплеере: отключись, чтобы зайти к другу через Steam");
+            _pendingSteamHost = 0;
+            return;
+        }
+
+        if (UM == null || GM == null || !SceneUtil.IsNonGameplayScene(SceneUtil.GetCurrentSceneName())) {
+            InternalChatBox?.AddMessage("Выйди в главное меню: подключение к другу начнётся автоматически");
+            return;
+        }
+
+        if (UM.menuState != MainMenuState.MAIN_MENU && UM.menuState != MainMenuState.DYNAMIC_MENU &&
+            UM.menuState != MainMenuState.SAVE_PROFILES) {
+            // Main menu not ready yet (e.g. still on the title screen), tried again when it opens
+            return;
+        }
+
+        var address = Hkmp.Networking.PeerId.SteamPrefix + _pendingSteamHost;
+        _pendingSteamHost = 0;
+        Logger.Info($"Joining {address} through Steam");
+        UM.StartCoroutine(JoinSteamHostRoutine(address));
+    }
+
+    private IEnumerator JoinSteamHostRoutine(string address) {
+        if (UM.menuState != MainMenuState.DYNAMIC_MENU || UM.currentDynamicMenu != _connectMenu) {
+            yield return GoToMultiplayerMenu();
+        }
+
+        _connectInterface.ConnectToAddress(address);
     }
 
     /// <summary>

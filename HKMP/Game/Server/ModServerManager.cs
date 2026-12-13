@@ -52,6 +52,8 @@ internal class ModServerManager : ServerManager {
         _uiManager = uiManager;
         _modSettings = modSettings;
         _netServer = netServer;
+        // Close the Steam lobby for friends whenever the server stops
+        _netServer.ShutdownEvent += Hkmp.Networking.Steam.SteamLobby.CloseHostLobby;
         _settingsCommand = new SettingsCommand(this, InternalServerSettings);
     }
 
@@ -101,6 +103,9 @@ internal class ModServerManager : ServerManager {
             // Copy the Steam address to the clipboard, so the host can paste it to their friends
             UnityEngine.GUIUtility.systemCopyBuffer = steamAddress;
             Hkmp.Logging.Logger.Info($"Hosting over Steam P2P, address copied to clipboard: {steamAddress}");
+
+            // Let friends join through the Steam friends list and invites
+            Hkmp.Networking.Steam.SteamLobby.CreateHostLobby();
         }
     }
 
