@@ -326,3 +326,24 @@ installed.
   count. Counters are reset on scene change, disconnect, a real death and every revive; dying again after a
   revive starts a new count. Boss fight spectating is not affected. Each wave start and revive is logged
   ("Colosseum trial ...: wave N started", "... revived after N waves").
+## Error fixes from the 20.12 session logs (save updates, entity FSMs, disconnects)
+- Save updates: applying a received persistent bool/int to the current scene (`SaveChanges.ApplyPersistentValueSaveChange`)
+  uses `SetStateSafe`, which temporarily disables `AudioPlayRandom` actions whose target object variable is unset
+  and catches any exception from entering the state (e.g. "Collapser Small" in Deepnest_Spider_Town threw a
+  NullReferenceException in `AudioPlayRandom.DoPlayRandomClip`). `SaveManager` also guards the call; the save data
+  itself is stored before the scene change is applied.
+- Save encoding: "Death Respawn Marker Hegemol" (the only respawn marker in the game data that was missing) is
+  appended to `string-data.json`; existing string indices are unchanged. `SaveManager.CheckSendSaveUpdate` now skips
+  a single value that cannot be encoded instead of throwing out of the PlayerData update loop.
+- Entity host FSM data: when an FSM has no active state (finished/stopped), no state index is sent anymore
+  (previously `Array.IndexOf` returned -1 and was sent as 255). The receiver logs 255 from older clients at debug.
+- Entity FSM actions: `SetFsmBool`, `SetFsmInt` and `SetVelocity2d` handle `data == null` (client entity
+  initialization, `EntityInitializer.InitializeFsm`) by using the action's own values; `SetScale` skips a destroyed
+  target; `AudioPlayerOneShot` falls back to the FSM owner when the spawn point variable is unset.
+- Client entities: the `Crawler` component is removed from client objects together with their `Rigidbody2D`
+  (it threw in `Start` and in its recoil callback). `CameraLockArea.OnTriggerEnter2D` is skipped while the area's
+  Start coroutine has not yet assigned its camera references (networked lock areas enabled while the hero is inside).
+- "could not update active, because client object is null" is logged at debug (late update for a destroyed object).
+- Server: `ProcessPlayerDisconnect` removed the player from the mapping before `HandlePlayerLeaveScene`, so the
+  leave-scene handling (including scene host transfer to remaining players) never ran on disconnect. The removal now
+  happens at the end of `HandlePlayerLeaveScene` only.

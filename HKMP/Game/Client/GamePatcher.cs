@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Reflection;
 using GlobalEnums;
@@ -54,6 +55,7 @@ internal class GamePatcher {
         On.HutongGames.PlayMaker.Actions.CallMethodProper.DoMethodCall += CallMethodProperOnDoMethodCall;
         
         IL.CameraLockArea.IsInApplicableGameState += CameraLockAreaOnIsInApplicableGameState;
+        On.CameraLockArea.OnTriggerEnter2D += CameraLockAreaOnTriggerEnter2D;
 
         On.IgnoreHeroCollision.Ignore += IgnoreHeroCollisionOnIgnore;
         
@@ -77,6 +79,7 @@ internal class GamePatcher {
         On.HutongGames.PlayMaker.Actions.CallMethodProper.DoMethodCall -= CallMethodProperOnDoMethodCall;
         
         IL.CameraLockArea.IsInApplicableGameState -= CameraLockAreaOnIsInApplicableGameState;
+        On.CameraLockArea.OnTriggerEnter2D -= CameraLockAreaOnTriggerEnter2D;
         
         On.IgnoreHeroCollision.Ignore -= IgnoreHeroCollisionOnIgnore;
     }
@@ -575,6 +578,26 @@ internal class GamePatcher {
         }
     }
     
+    /// <summary>
+    /// On hook for the 'OnTriggerEnter2D' method in 'CameraLockArea'. Camera lock areas are networked entities, so
+    /// their (client) objects can be enabled by a network update while the hero is already inside them. Unity can then
+    /// deliver the trigger enter before the area's Start coroutine has assigned its camera references, which makes
+    /// the original method throw. In that case we skip the enter; OnTriggerStay2D locks the camera once the area has
+    /// been initialized.
+    /// </summary>
+    private void CameraLockAreaOnTriggerEnter2D(
+        On.CameraLockArea.orig_OnTriggerEnter2D orig,
+        CameraLockArea self,
+        Collider2D otherCollider
+    ) {
+        if (ReflectionHelper.GetField<CameraLockArea, CameraTarget>(self, "camTarget") == null ||
+            ReflectionHelper.GetField<CameraLockArea, CameraController>(self, "cameraCtrl") == null) {
+            return;
+        }
+
+        orig(self, otherCollider);
+    }
+
     // TODO: this is a temporary solution and requires further investigation on why this happens
     /// <summary>
     /// Hook for the 'Ignore' method in the 'IgnoreHeroCollision' MonoBehaviour. This is simply a hook that doesn't do

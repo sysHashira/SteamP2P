@@ -1139,9 +1139,9 @@ internal abstract class ServerManager : IServerManager {
             );
         }
 
-        // Now remove the client from the player data mapping
-        _playerData.TryRemove(id, out _);
-        
+        // Handle the player leaving their scene, which also transfers scene host if needed. This needs to happen
+        // while the player is still in the player data mapping, since the method looks the player up there. The method
+        // removes the client from the player data mapping at the end, since this is a disconnect.
         HandlePlayerLeaveScene(id, true, timeout);
 
         try {
