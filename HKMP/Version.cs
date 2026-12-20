@@ -15,7 +15,7 @@ internal static class Version {
     /// both sides of a connection must agree on (packets, sync logic, settings), so that players with different
     /// HKMP.dll builds get a clear error on connect instead of strange desyncs.
     /// </summary>
-    public const string ForkBuild = "14";
+    public const string ForkBuild = "15";
 
     /// <summary>
     /// The fork version that is exchanged on connect and published in the Steam lobby, e.g. "p2p.12".
