@@ -1,4 +1,5 @@
-﻿using Hkmp;
+﻿// Modified 2026-12 in the HKMP Steam P2P fork (fork version check). See FORK_CHANGES.md.
+using Hkmp;
 using Hkmp.Game.Settings;
 using Hkmp.Logging;
 using Hkmp.Networking.Packet;
@@ -66,7 +67,7 @@ namespace HkmpServer {
             ConsoleInputManager consoleInputManager,
             ConsoleLogger consoleLogger
         ) {
-            Logger.Info($"Starting server v{Version.String}");
+            Logger.Info($"Starting server v{Version.Full}");
 
             var packetManager = new PacketManager();
 

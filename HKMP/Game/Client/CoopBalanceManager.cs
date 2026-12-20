@@ -15,9 +15,10 @@ namespace Hkmp.Game.Client;
 ///
 /// Scaling model (Lanchester's square law): the fighting strength of a side is proportional to the square of its
 /// size. With N equal players, the team deals N times the damage and has N times the masks, so to keep the odds of
-/// a solo fight the product of enemy HP and enemy damage must grow by N². This is split as
+/// a solo fight the product of enemy HP and enemy damage must grow by N². For bosses this is split as
 ///   enemy HP     × N^(1.5·s)
 ///   enemy damage × N^(0.5·s)
+/// Regular enemies only get HP × N^(0.5·s), since players spread out over them (see GetEnemyHealthMultiplier).
 /// where s is the strength setting (1 = equal odds). A fight then lasts √N times as long as solo.
 /// HP is scaled by dividing incoming damage instead of raising the HP pool, so HP-based phase changes of bosses
 /// keep happening at the same relative point of the fight. Fractions are carried over between hits.
@@ -56,7 +57,26 @@ internal class CoopBalanceManager {
         /// The FSMs of the enemy and its children, whose game object variables refer to the target.
         /// </summary>
         public PlayMakerFSM[] Fsms;
+        /// <summary>
+        /// When the target last changed.
+        /// </summary>
+        public float LastSwitchTime;
+        /// <summary>
+        /// When the current target last hit the enemy.
+        /// </summary>
+        public float LastTargetHitTime;
+        /// <summary>
+        /// Whether the FSM variables that track the player have been logged.
+        /// </summary>
+        public bool Logged;
     }
+
+    /// <summary>
+    /// Minimum time an enemy stays on a target. Bosses pick their target at the start of an attack (Soul Master's
+    /// teleport, Lost Kin's jump), so switching on every hit made the target effectively random when both players
+    /// hit; now the enemy commits to the last hitter for a moment and then follows whoever hit it since.
+    /// </summary>
+    private const float AggroLock = 2.5f;
 
     /// <summary>
     /// Aggro state per enemy that has been hit by any player.
@@ -129,10 +149,23 @@ internal class CoopBalanceManager {
     }
 
     /// <summary>
-    /// Multiplier for the effective HP of enemies: N^(1.5·s).
+    /// Multiplier for the effective HP of bosses: N^(1.5·s).
     /// </summary>
     private float GetEnemyHealthMultiplier(int playerCount) {
         return Mathf.Pow(playerCount, 1.5f * _serverSettings.EnemyScalingStrength / 100f);
+    }
+
+    /// <summary>
+    /// Multiplier for the effective HP of the given enemy. Bosses get the full N^(1.5·s). Regular enemies only get
+    /// N^(0.5·s): they mostly fight one player at a time and die in 1-3 hits, so the full multiplier (x2.8 for two
+    /// players) turned 1-2 hit enemies into 4-6 hit ones. With √N an enemy that took 2 hits takes 3 with two players.
+    /// </summary>
+    private float GetEnemyHealthMultiplier(HealthManager healthManager, int playerCount) {
+        if (_spectatorManager.IsBossEnemy(healthManager)) {
+            return GetEnemyHealthMultiplier(playerCount);
+        }
+
+        return Mathf.Pow(playerCount, 0.5f * _serverSettings.EnemyScalingStrength / 100f);
     }
 
     /// <summary>
@@ -165,7 +198,7 @@ internal class CoopBalanceManager {
         var playerCount = GetScalingPlayerCount();
         var damage = Mathf.RoundToInt(hitInstance.DamageDealt * hitInstance.Multiplier);
         if (playerCount > 1 && damage > 0 && hitInstance.DamageDealt > 0 && !self.damageOverride) {
-            var scaled = ScaleEnemyDamage(self, damage, GetEnemyHealthMultiplier(playerCount));
+            var scaled = ScaleEnemyDamage(self, damage, GetEnemyHealthMultiplier(self, playerCount));
 
             // The game applies RoundToInt(DamageDealt * Multiplier), so pick the multiplier that yields the scaled
             // damage. DamageDealt stays untouched so on-hit effects behave as normal, even for 0 damage.
@@ -182,7 +215,7 @@ internal class CoopBalanceManager {
     ) {
         var playerCount = GetScalingPlayerCount();
         if (playerCount > 1 && damageAmount > 0) {
-            damageAmount = ScaleEnemyDamage(self, damageAmount, GetEnemyHealthMultiplier(playerCount));
+            damageAmount = ScaleEnemyDamage(self, damageAmount, GetEnemyHealthMultiplier(self, playerCount));
         }
 
         orig(self, damageAmount);
@@ -260,21 +293,61 @@ internal class CoopBalanceManager {
             }
 
             state = new AggroState {
-                Fsms = healthManager.GetComponentsInChildren<PlayMakerFSM>(true)
+                Fsms = healthManager.GetComponentsInChildren<PlayMakerFSM>(true),
+                LastSwitchTime = float.NegativeInfinity
             };
             _aggro[healthManager] = state;
         }
 
+        var now = Time.time;
         if (state.TargetId == attacker) {
+            state.LastTargetHitTime = now;
+            return;
+        }
+
+        // Stay on the current target while it keeps fighting and the lock has not run out
+        if (now - state.LastSwitchTime < AggroLock && now - state.LastTargetHitTime < AggroLock) {
             return;
         }
 
         state.TargetId = attacker;
+        state.LastSwitchTime = now;
+        state.LastTargetHitTime = now;
+
+        var redirected = ApplyTarget(state);
         Logger.Info(
-            $"Aggro of '{healthManager.name}' switched to {(attacker.HasValue ? $"player {attacker.Value}" : "local player")}"
+            $"Aggro of '{healthManager.name}' switched to {(attacker.HasValue ? $"player {attacker.Value}" : "local player")}" +
+            $" ({redirected} FSM variables redirected)"
         );
 
-        ApplyTarget(state);
+        if (!state.Logged) {
+            state.Logged = true;
+            LogTrackedVariables(healthManager, state);
+        }
+    }
+
+    /// <summary>
+    /// Log which FSM variables of the enemy track a player, to diagnose enemies that do not follow the aggro.
+    /// </summary>
+    private void LogTrackedVariables(HealthManager healthManager, AggroState state) {
+        var names = new List<string>();
+        var hero = HeroController.instance != null ? HeroController.instance.gameObject : null;
+        foreach (var fsm in state.Fsms) {
+            if (fsm == null) {
+                continue;
+            }
+
+            foreach (var variable in fsm.FsmVariables.GameObjectVariables) {
+                var value = variable.Value;
+                if (value != null && (value == hero || _playerManager.IsRemotePlayerObject(value))) {
+                    names.Add($"{fsm.FsmName}.{variable.Name}");
+                }
+            }
+        }
+
+        Logger.Info(
+            $"  '{healthManager.name}' tracks the player in: {(names.Count > 0 ? string.Join(", ", names) : "no FSM variables")}"
+        );
     }
 
     /// <summary>
@@ -308,11 +381,13 @@ internal class CoopBalanceManager {
     /// <summary>
     /// Point all game object variables of the enemy's FSMs that refer to a player to the current target.
     /// </summary>
-    private void ApplyTarget(AggroState state) {
+    private int ApplyTarget(AggroState state) {
         var target = GetTargetObject(state);
         if (target == null) {
-            return;
+            return 0;
         }
+
+        var count = 0;
 
         var hero = HeroController.instance != null ? HeroController.instance.gameObject : null;
 
@@ -329,9 +404,12 @@ internal class CoopBalanceManager {
 
                 if (value == hero || _playerManager.IsRemotePlayerObject(value)) {
                     variable.Value = target;
+                    count++;
                 }
             }
         }
+
+        return count;
     }
 
     /// <summary>

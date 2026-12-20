@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Generic;
 using Hkmp.Game;
@@ -634,4 +635,39 @@ internal class ServerUpdateManager : UdpUpdateManager<ClientUpdatePacket, Client
             });
         }
     }
+
+    // Fork: skin file transfer (see Game/Server/SkinTransferServer.cs) - begin
+
+    /// <summary>
+    /// Add a skin transfer message to the current packet.
+    /// </summary>
+    /// <returns>False if the message is a block and the packet already carries the maximum number of blocks.</returns>
+    public bool AddSkinTransferMessage(SkinTransferMessage message) {
+        lock (Lock) {
+            if (!CurrentUpdatePacket.TryGetSendingPacketData(ClientUpdatePacketId.SkinTransfer, out var packetData)) {
+                packetData = new PacketDataCollection<SkinTransferMessage>();
+                CurrentUpdatePacket.SetSendingPacketData(ClientUpdatePacketId.SkinTransfer, packetData);
+            }
+
+            return SkinTransferMessage.TryAddTo((PacketDataCollection<SkinTransferMessage>) packetData, message);
+        }
+    }
+
+    /// <summary>
+    /// Tell the client that the server supports the skin transfer.
+    /// </summary>
+    public void AddSkinTransferCapability() {
+        lock (Lock) {
+            var playerSettingUpdate = FindOrCreatePacketData(
+                ClientUpdatePacketId.PlayerSetting,
+                packetData => packetData.Self,
+                () => new ClientPlayerSettingUpdate {
+                    Self = true
+                }
+            );
+            playerSettingUpdate.UpdateTypes.Add(PlayerSettingUpdateType.SkinTransfer);
+        }
+    }
+
+    // Fork: skin file transfer - end
 }

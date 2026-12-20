@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using Hkmp.Networking.Packet.Data;
 
 namespace Hkmp.Networking.Packet.Update;
@@ -35,6 +36,8 @@ internal class ServerUpdatePacket : UpdatePacket<ServerUpdatePacketId> {
                 return new ServerSettingsUpdate();
             case ServerUpdatePacketId.PlayerSetting:
                 return new ServerPlayerSettingUpdate();
+            case ServerUpdatePacketId.SkinTransfer:
+                return new PacketDataCollection<SkinTransferMessage>();
             default:
                 return new EmptyData();
         }

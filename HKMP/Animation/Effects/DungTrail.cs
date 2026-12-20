@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
@@ -41,6 +43,7 @@ internal class DungTrail : AnimationEffect {
             setParticleEmissionAction.gameObject.GameObject.Value,
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerObject, dungParticleEffect);
         dungParticleEffect.name = "Dung Particle";
 
 #pragma warning disable 0618

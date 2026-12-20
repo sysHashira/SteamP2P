@@ -62,10 +62,6 @@ internal class NetServer : INetServer {
     /// </summary>
     private readonly AutoResetEvent _processingWaitHandle;
 
-    /// <summary>
-    /// Byte array containing leftover data that was not processed as a packet yet.
-    /// </summary>
-    private byte[] _leftoverData;
 
     /// <summary>
     /// Cancellation token source for all threads of the server.
@@ -183,12 +179,6 @@ internal class NetServer : INetServer {
             WaitHandle.WaitAny(waitHandles);
 
             while (!token.IsCancellationRequested && _receivedQueue.TryDequeue(out var receivedData)) {
-                var packets = PacketManager.HandleReceivedData(
-                    receivedData.Buffer,
-                    receivedData.NumReceived,
-                    ref _leftoverData
-                );
-
                 var dtlsServerClient = receivedData.DtlsServerClient;
                 var peer = dtlsServerClient.Peer;
 
@@ -212,6 +202,13 @@ internal class NetServer : INetServer {
                     // that wants to connect
                     client = CreateNewClient(dtlsServerClient);
                 }
+
+                // Reassemble with the leftover of this client only (was one buffer shared by all clients)
+                var packets = PacketManager.HandleReceivedData(
+                    receivedData.Buffer,
+                    receivedData.NumReceived,
+                    ref client.LeftoverData
+                );
 
                 var processStopwatch = Stopwatch.StartNew();
                 HandleClientPackets(client, packets);
@@ -237,7 +234,7 @@ internal class NetServer : INetServer {
         netServerClient.ConnectionManager.ConnectionTimeoutEvent += () => HandleClientTimeout(netServerClient, "connection was not finished in time");
         netServerClient.ConnectionManager.StartAcceptingConnection();
 
-        netServerClient.UpdateManager.TimeoutEvent += () => HandleClientTimeout(netServerClient, "no packets received for 5 seconds");
+        netServerClient.UpdateManager.TimeoutEvent += () => HandleClientTimeout(netServerClient, $"no packets received for {UdpUpdateManager<ServerUpdatePacket, ServerUpdatePacketId>.ConnectionTimeout / 1000} seconds");
         netServerClient.UpdateManager.StartUpdates();
 
         _clientsByPeer.TryAdd(dtlsServerClient.Peer, netServerClient);
@@ -392,7 +389,6 @@ internal class NetServer : INetServer {
         SteamAddress = null;
         _dtlsServer.DataReceivedEvent -= OnDataReceived;
 
-        _leftoverData = null;
 
         IsStarted = false;
 

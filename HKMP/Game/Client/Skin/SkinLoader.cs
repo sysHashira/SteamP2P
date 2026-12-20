@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -53,7 +54,9 @@ internal class SkinLoader {
     /// dictionary is non-null.
     /// </summary>
     /// <param name="skins">A non-null dictionary that will contain the loaded skins.</param>
-    public void LoadAllSkins(ref Dictionary<byte, PlayerSkin> skins) {
+    /// <param name="directories">Fork: optional dictionary that will contain the directory of each loaded skin.
+    /// </param>
+    public void LoadAllSkins(ref Dictionary<byte, PlayerSkin> skins, Dictionary<byte, string> directories = null) {
         if (!Directory.Exists(_skinFolderPath)) {
             Logger.Warn($"Tried to load all skins, but directory: {_skinFolderPath} did not exist");
             return;
@@ -105,6 +108,9 @@ internal class SkinLoader {
 
             // Save it in the mapping and overwrite an existing entry
             skins[idByte] = playerSkin;
+            if (directories != null) {
+                directories[idByte] = directoryPath;
+            }
             // Also save the ID in a set so we know it is used already
             idsUsed.Add(idByte);
         }
@@ -141,6 +147,9 @@ internal class SkinLoader {
 
             // Save it in the mapping and overwrite an existing entry
             skins[idByte] = directorySkinPair.Value;
+            if (directories != null) {
+                directories[idByte] = directoryPath;
+            }
             // Also save the ID in a set so we know it is used now
             idsUsed.Add(idByte);
         }

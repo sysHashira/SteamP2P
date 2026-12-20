@@ -250,6 +250,10 @@ internal class UiManager : IUiManager {
             _pendingSteamHost = hostId;
             TryJoinPendingSteamHost();
         };
+        // Fork: the friend's Steam lobby runs another fork build, explain instead of connecting (ForkVersionCheck)
+        Hkmp.Networking.Steam.SteamLobby.JoinHostVersionMismatch += (_, hostVersion) => {
+            OnSteamHostVersionMismatch(hostVersion);
+        };
         Hkmp.Networking.Steam.SteamLobby.Initialize();
         
         TryAddMultiplayerScreen();
@@ -529,6 +533,32 @@ internal class UiManager : IUiManager {
         _pendingSteamHost = 0;
         Logger.Info($"Joining {address} through Steam");
         UM.StartCoroutine(JoinSteamHostRoutine(address));
+    }
+
+    /// <summary>
+    /// Fork: show that a friend's Steam lobby runs another fork build, in chat and, from the main menu, in the
+    /// multiplayer menu.
+    /// </summary>
+    private void OnSteamHostVersionMismatch(string hostVersion) {
+        var message = Hkmp.Networking.ForkVersionCheck.MismatchMessage(hostVersion, Version.ForkVersion);
+        InternalChatBox?.AddMessage(message);
+
+        if (UM == null || GM == null || _netClient.IsConnected ||
+            !SceneUtil.IsNonGameplayScene(SceneUtil.GetCurrentSceneName()) ||
+            UM.menuState != MainMenuState.MAIN_MENU && UM.menuState != MainMenuState.DYNAMIC_MENU &&
+            UM.menuState != MainMenuState.SAVE_PROFILES) {
+            return;
+        }
+
+        UM.StartCoroutine(ShowSteamVersionMismatchRoutine(message));
+    }
+
+    private IEnumerator ShowSteamVersionMismatchRoutine(string message) {
+        if (UM.menuState != MainMenuState.DYNAMIC_MENU || UM.currentDynamicMenu != _connectMenu) {
+            yield return GoToMultiplayerMenu();
+        }
+
+        _connectInterface.ShowError(message);
     }
 
     private IEnumerator JoinSteamHostRoutine(string address) {

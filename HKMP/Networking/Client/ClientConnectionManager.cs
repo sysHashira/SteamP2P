@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (fork version check). See FORK_CHANGES.md.
 using System;
 using System.Collections.Generic;
 using Hkmp.Logging;
@@ -62,7 +63,8 @@ internal class ClientConnectionManager : ConnectionManager {
         connectionPacket.SetSendingPacketData(ServerConnectionPacketId.ClientInfo, new ClientInfo {
             Username = username,
             AuthKey = authKey,
-            AddonData = addonData
+            // Fork: the addon list also carries the fork build, checked by the server (ForkVersionCheck)
+            AddonData = ForkVersionCheck.WithMarker(addonData)
         });
 
         // Create the raw packet from the connection packet

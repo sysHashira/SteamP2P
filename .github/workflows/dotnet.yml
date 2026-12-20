@@ -1,3 +1,4 @@
+# Modified 2026-12 in the HKMP Steam P2P fork: the job only runs in the upstream repository. See FORK_CHANGES.md.
 name: .NET CI
 
 # Run on both push and pull request target
@@ -10,7 +11,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     # Run job only on push event or when the PR has the 'safe to build' label
-    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'safe to build')
+    # Fork: only in the upstream repository, the dependency secret does not exist in forks (see fork-build.yml)
+    if: github.repository == 'Extremelyd1/HKMP' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'safe to build'))
 
     steps:
       # If it is a push event, we checkout the commit

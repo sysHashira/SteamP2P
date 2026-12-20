@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using System.Collections;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
@@ -53,6 +55,7 @@ internal class DescendingDarkLand : DamageAnimationEffect {
             qSlamObject,
             playerSpells.transform
         );
+        EffectSkinner.Apply(playerObject, quakeSlam);
         quakeSlam.SetActive(true);
         quakeSlam.layer = 9;
 
@@ -80,6 +83,7 @@ internal class DescendingDarkLand : DamageAnimationEffect {
             qPillarObject,
             playerSpells.transform
         );
+        EffectSkinner.Apply(playerObject, quakePillar);
         quakePillar.SetActive(true);
 
         // Obtain the Q Mega prefab and instantiate it relative to the player object
@@ -89,6 +93,7 @@ internal class DescendingDarkLand : DamageAnimationEffect {
             qMegaObject,
             playerSpells.transform
         );
+        EffectSkinner.Apply(playerObject, qMega);
         qMega.SetActive(true);
         qMega.layer = 9;
 

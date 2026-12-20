@@ -1,0 +1,97 @@
+# Part of the HKMP Steam P2P fork (2026-12), licensed under LGPL-2.1 like HKMP. See FORK_CHANGES.md.
+#
+# CI build for the fork. The upstream workflow (dotnet.yml) downloads an encrypted dependency zip with a secret that
+# only the upstream repository has, so it cannot run here.
+#
+# References: there is no public NuGet package with the Hollow Knight 1.5.78 + Modding API assemblies. Instead the
+# community action BadMagic100/setup-hk (used by many Hollow Knight mods) downloads
+#   - the vanilla Managed folder of Hollow Knight 1.5.78 from files.hk-modding.org (SHA256 pinned inside the action),
+#   - the Modding API listed in hk-modding/modlinks ApiLinks.xml (currently v77 for 1.5.78.11833: Assembly-CSharp,
+#     MMHOOK_*, MonoMod.*, Mono.Cecil, Newtonsoft.Json),
+# into ./HkRefs. The projects read their references from the MSBuild property `References` (normally set in the
+# git-ignored LocalBuildProperties.props), so CI only passes -p:References=... and local builds are unchanged.
+# No game binaries are committed to the repository.
+
+name: Fork build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Hollow Knight references (vanilla Managed + Modding API)
+        uses: BadMagic100/setup-hk@v3
+        with:
+          apiPath: HkRefs
+
+      - name: Check that all referenced assemblies are present
+        shell: pwsh
+        run: |
+          $required = @(
+            'Assembly-CSharp.dll', 'Assembly-CSharp-firstpass.dll',
+            'MMHOOK_Assembly-CSharp.dll', 'MMHOOK_PlayMaker.dll',
+            'Mono.Cecil.dll', 'MonoMod.RuntimeDetour.dll', 'MonoMod.Utils.dll',
+            'Newtonsoft.Json.dll', 'PlayMaker.dll',
+            'UnityEngine.dll', 'UnityEngine.AudioModule.dll', 'UnityEngine.CoreModule.dll',
+            'UnityEngine.IMGUIModule.dll', 'UnityEngine.ImageConversionModule.dll',
+            'UnityEngine.InputLegacyModule.dll', 'UnityEngine.ParticleSystemModule.dll',
+            'UnityEngine.Physics2DModule.dll', 'UnityEngine.TextRenderingModule.dll',
+            'UnityEngine.UI.dll', 'UnityEngine.UIModule.dll', 'UnityEngine.UnityWebRequestModule.dll'
+          )
+          $missing = $required | Where-Object { -not (Test-Path (Join-Path 'HkRefs' $_)) }
+          if ($missing) {
+            Write-Error "Missing reference assemblies in HkRefs: $($missing -join ', ')"
+            Get-ChildItem HkRefs | Select-Object -ExpandProperty Name
+            exit 1
+          }
+
+      - name: Read fork version
+        id: version
+        shell: pwsh
+        run: |
+          $src = Get-Content HKMP/Version.cs -Raw
+          $base = [regex]::Match($src, 'String = "([^"]+)"').Groups[1].Value
+          $build = [regex]::Match($src, 'ForkBuild = "([^"]+)"').Groups[1].Value
+          $prefix = [regex]::Match($src, 'ForkVersion = "([^"]+)" \+ ForkBuild').Groups[1].Value
+          if (-not $base -or -not $build -or -not $prefix) { Write-Error 'Could not parse HKMP/Version.cs'; exit 1 }
+          "full=$base-$prefix$build" >> $env:GITHUB_OUTPUT
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore HKMP.sln -p:References=${{ github.workspace }}/HkRefs
+
+      - name: Build
+        run: dotnet build HKMP.sln --no-restore -c Release -p:References=${{ github.workspace }}/HkRefs
+
+      - name: Upload HKMP
+        uses: actions/upload-artifact@v4
+        with:
+          name: HKMP-${{ steps.version.outputs.full }}
+          path: |
+            HKMP/bin/Release/net472/HKMP.dll
+            HKMP/bin/Release/net472/HKMP.pdb
+            HKMP/bin/Release/net472/HKMP.xml
+            HKMP/bin/Release/net472/BouncyCastle.Cryptography.dll
+
+      - name: Upload HKMPServer
+        uses: actions/upload-artifact@v4
+        with:
+          name: HKMPServer-${{ steps.version.outputs.full }}
+          path: |
+            HKMPServer/bin/Release/net472/HKMPServer.exe
+            HKMPServer/bin/Release/net472/HKMPServer.pdb
+            HKMPServer/bin/Release/net472/HKMP.dll
+            HKMPServer/bin/Release/net472/Newtonsoft.Json.dll
+            HKMPServer/bin/Release/net472/BouncyCastle.Cryptography.dll

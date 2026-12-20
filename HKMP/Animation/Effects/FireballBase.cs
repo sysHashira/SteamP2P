@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using System.Collections;
 using System.Collections.Generic;
 using Hkmp.Util;
@@ -70,6 +72,7 @@ internal abstract class FireballBase : DamageAnimationEffect {
                 position,
                 Quaternion.identity
             );
+            EffectSkinner.Apply(playerObject, blast);
             // Flip it based on which direction the player is facing
             blast.transform.localScale = new Vector3(facingRight ? 2 : -2, 2, 0);
         } else {
@@ -85,6 +88,7 @@ internal abstract class FireballBase : DamageAnimationEffect {
                 position,
                 Quaternion.identity
             );
+            EffectSkinner.Apply(playerObject, blast);
             // Flip it based on player direction
             blast.transform.localScale = new Vector3(facingRight ? 3.0f : -3.0f, 3.0f, 1.0f);
         }
@@ -105,6 +109,7 @@ internal abstract class FireballBase : DamageAnimationEffect {
                     dungFlukeObj,
                     playerSpells.transform.position + new Vector3(0, 0.5f, 0),
                     Quaternion.identity);
+                EffectSkinner.Apply(playerObject, dungFluke);
                 dungFluke.SetActive(true);
 
                 var dungFlukeRigidBody = dungFluke.GetComponent<Rigidbody2D>();
@@ -163,6 +168,7 @@ internal abstract class FireballBase : DamageAnimationEffect {
                 new Vector3(facingRight ? 1.168312f : -1.168312f, -0.5427618f, -0.002f),
                 Quaternion.identity
             );
+            EffectSkinner.Apply(playerObject, fireball);
             fireball.SetActive(true);
             fireball.layer = 17;
 
@@ -211,6 +217,7 @@ internal abstract class FireballBase : DamageAnimationEffect {
             playerSpells.transform.position,
             Quaternion.identity
         );
+        EffectSkinner.Apply(playerSpells, fluke);
 
         if (ServerSettings.IsPvpEnabled && ShouldDoDamage && damage != 0) {
             fluke.AddComponent<DamageHero>().damageDealt = damage;

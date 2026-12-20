@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using System.Collections;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
@@ -75,6 +77,7 @@ internal abstract class DashBase : DamageAnimationEffect {
             // Instantiate the dash effect relative to the player position
             var dashEffectPrefab = HeroController.instance.shadowdashBurstPrefab;
             var dashEffect = Object.Instantiate(dashEffectPrefab);
+            EffectSkinner.Apply(playerObject, dashEffect);
             Transform dashEffectTransform = dashEffect.transform;
             dashEffectTransform.position = playerTransform.position + spawnPosition;
             dashEffectTransform.rotation = playerTransform.rotation;
@@ -100,6 +103,7 @@ internal abstract class DashBase : DamageAnimationEffect {
                 dashParticlesPrefab,
                 playerEffects.transform
             );
+            EffectSkinner.Apply(playerObject, dashParticles);
 
             // Give them a name, so we can reference them
             dashParticles.name = "Shadow Dash Particles";
@@ -134,6 +138,7 @@ internal abstract class DashBase : DamageAnimationEffect {
                     sharpShadowPrefab,
                     playerAttacks.transform
                 );
+                EffectSkinner.Apply(playerObject, sharpShadowObject);
                 sharpShadowObject.name = "Sharp Shadow";
                 sharpShadowObject.SetActive(true);
                 sharpShadowObject.layer = 17;
@@ -164,6 +169,7 @@ internal abstract class DashBase : DamageAnimationEffect {
                 dashBurstObject,
                 playerEffects.transform
             );
+            EffectSkinner.Apply(playerObject, dashBurst);
 
             // Destroy the original FSM to prevent it from taking control of the animation
             Object.Destroy(dashBurst.LocateMyFSM("Effect Control"));
@@ -197,6 +203,7 @@ internal abstract class DashBase : DamageAnimationEffect {
                 dashParticlesPrefab,
                 playerEffects.transform
             );
+            EffectSkinner.Apply(playerObject, dashParticles);
 
 
             // Give it a name, so we can reference it later
@@ -250,6 +257,7 @@ internal abstract class DashBase : DamageAnimationEffect {
             shadowRechargePrefab,
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerObject, rechargeObject);
 
         Object.Destroy(rechargeObject.LocateMyFSM("Recharge Effect"));
         rechargeObject.SetActive(true);

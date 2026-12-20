@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using System.Collections.Generic;
 using Hkmp.Api.Client;
 using Hkmp.Game.Settings;
 using Hkmp.Networking.Client;
@@ -45,6 +46,41 @@ internal class MapManager : IMapManager {
     /// Whether we should display the map icons. True if the map is opened, false otherwise.
     /// </summary>
     private bool _displayingIcons;
+
+    #region Fork: teammate positions
+
+    /// <summary>
+    /// The tint of the map icons of other players.
+    /// </summary>
+    private static readonly Color TeammateIconColor = new(0.55f, 0.85f, 1f, 1f);
+
+    /// <summary>
+    /// Whether <see cref="LocalMapPosition"/> is valid, i.e. the local player has a location on the map.
+    /// </summary>
+    public bool HasLocalMapPosition { get; private set; }
+
+    /// <summary>
+    /// The last computed map position of the local player, in the same space as the remote map positions.
+    /// </summary>
+    public Vector3 LocalMapPosition { get; private set; }
+
+    /// <summary>
+    /// How many world units one map unit is in the current scene, or 0 if unknown.
+    /// </summary>
+    public float WorldUnitsPerMapUnit { get; private set; }
+
+    /// <summary>
+    /// Get the IDs and map positions of the other players that have an active map icon.
+    /// </summary>
+    public IEnumerable<KeyValuePair<ushort, Vector2>> GetRemoteMapPositions() {
+        foreach (var pair in _mapEntries) {
+            if (pair.Value.HasMapIcon) {
+                yield return new KeyValuePair<ushort, Vector2>(pair.Key, pair.Value.Position);
+            }
+        }
+    }
+
+    #endregion
 
     public MapManager(NetClient netClient, ServerSettings serverSettings) {
         _netClient = netClient;
@@ -103,9 +139,16 @@ internal class MapManager : IMapManager {
         // Check whether the player has a map location for an icon
         var hasMapLocation = TryGetMapLocation(out var newPosition);
 
+        // Fork: remember the local map position for the teammate edge arrows
+        HasLocalMapPosition = hasMapLocation;
+        if (hasMapLocation) {
+            LocalMapPosition = newPosition;
+        }
+
         // Whether we have a map icon active
         var hasMapIcon = hasMapLocation;
-        if (!_serverSettings.AlwaysShowMapIcons) {
+        // Fork: with TeammateMapIcons the icon is always broadcast, like with AlwaysShowMapIcons
+        if (!_serverSettings.AlwaysShowMapIcons && !_serverSettings.TeammateMapIcons) {
             if (!_serverSettings.OnlyBroadcastMapIconWithWaywardCompass) {
                 hasMapIcon = false;
             } else {
@@ -216,6 +259,9 @@ internal class MapManager : IMapManager {
 
         var size = spriteRenderer.sprite.bounds.size;
 
+        // Fork: scale between world units and map units, used for the distance hint of the edge arrows
+        WorldUnitsPerMapUnit = 0f;
+
         Vector3 position;
 
         if (gameMap.inRoom) {
@@ -235,6 +281,10 @@ internal class MapManager : IMapManager {
             var originOffsetY = ReflectionHelper.GetField<GameMap, float>(gameMap, "originOffsetY");
             var sceneWidth = ReflectionHelper.GetField<GameMap, float>(gameMap, "sceneWidth");
             var sceneHeight = ReflectionHelper.GetField<GameMap, float>(gameMap, "sceneHeight");
+
+            if (size.x > 0f) {
+                WorldUnitsPerMapUnit = sceneWidth / size.x;
+            }
 
             position = new Vector3(
                 currentScenePos.x - size.x / 2.0f + (playerPosition.x + originOffsetX) / sceneWidth *
@@ -410,6 +460,11 @@ internal class MapManager : IMapManager {
         // Remove the bob effect when walking with the map
         Object.Destroy(mapIcon.LocateMyFSM("Mapwalk Bob"));
 
+        // Fork: tint the icons of other players, so they can be told apart from the own compass icon
+        foreach (var iconRenderer in mapIcon.GetComponentsInChildren<SpriteRenderer>(true)) {
+            iconRenderer.color = TeammateIconColor;
+        }
+
         // Put it in the list
         mapEntry.GameObject = mapIcon;
     }
@@ -451,6 +506,7 @@ internal class MapManager : IMapManager {
         // Reset variables to their initial values
         _lastPosition = Vector3.zero;
         _lastSentMapIcon = false;
+        HasLocalMapPosition = false;
     }
 
     /// <summary>

@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using System.Collections;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
@@ -44,6 +46,7 @@ internal abstract class ScreamBase : DamageAnimationEffect {
             scrHeadsObject,
             playerSpells.transform
         );
+        EffectSkinner.Apply(playerObject, screamHeads);
         screamHeads.SetActive(true);
         screamHeads.layer = 9;
 

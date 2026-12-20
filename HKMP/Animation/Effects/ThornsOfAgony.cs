@@ -1,4 +1,6 @@
-﻿using Hkmp.Util;
+﻿// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
+using Hkmp.Util;
 using UnityEngine;
 
 namespace Hkmp.Animation.Effects;
@@ -27,6 +29,7 @@ internal class ThornsOfAgony : DamageAnimationEffect {
             thornHitObject,
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerObject, thornHit);
 
         thornHit.SetActive(true);
 

@@ -48,6 +48,8 @@ internal static class MenuLocalization {
             "Павший в бою с боссом наблюдает за напарником, пока не умрёт босс или все",
 
         ["Default"] = "Стандартный",
+        ["Check For Update"] = "Проверить обновление",
+        ["Installed version"] = "Установлена версия",
         ["Invite Steam Friends"] = "Пригласить друзей Steam",
         ["Opens the Steam overlay to invite friends while you host"] =
             "Открывает оверлей Steam для приглашения друзей, пока ты хостишь",
@@ -59,6 +61,13 @@ internal static class MenuLocalization {
         ["Arena Teleport"] = "Перенос в арену",
         ["Players left outside a closing arena are moved to their teammate inside"] =
             "Если двери арены закрылись, оставшийся снаружи переносится к напарнику внутрь",
+        // Fork: teammate map icons and arrows (geo/map agent)
+        ["Teammates On Map"] = "Напарники на карте",
+        ["Always show teammates on the map and with arrows at the screen edge"] =
+            "Всегда показывать напарников на карте и стрелками у края экрана",
+        ["Teammate Arrows"] = "Стрелки к напарникам",
+        ["Arrows at the screen edge that point to teammates in other rooms"] =
+            "Стрелки у края экрана указывают на напарников в других комнатах",
 
         // Server settings: HKMP
         ["PvP"] = "PvP",

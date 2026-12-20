@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Logger = Hkmp.Logging.Logger;
@@ -20,14 +22,46 @@ internal class SkinManager {
 
     public SkinManager() {
         _playerSkins = new Dictionary<byte, PlayerSkin>();
+
+        EffectSkinner.ResolveSkin = networkId => {
+            var index = GetCustomKnightIndex();
+            return index != null && index.TryGetValue(networkId, out var info) ? info.Id : null;
+        };
     }
 
     /// <summary>
     /// Initialize the skin manager by loading all the skins.
     /// </summary>
     public void Initialize() {
-        new SkinLoader().LoadAllSkins(ref _playerSkins);
+        new SkinLoader().LoadAllSkins(ref _playerSkins, _skinDirectories);
     }
+
+    // Fork: skin file transfer (see SkinTransferClient) - begin
+
+    /// <summary>
+    /// Directories of the HKMP skins (Mods/HKMP/Skins) by skin ID.
+    /// </summary>
+    private readonly Dictionary<byte, string> _skinDirectories = new();
+
+    /// <summary>
+    /// Resolves the skin a remote player announced over the network (player ID, network skin ID), or null if it is
+    /// not available (yet) and the local skins should be used.
+    /// </summary>
+    public Func<ushort, byte, NetworkPlayerSkin> NetworkSkinResolver;
+
+    /// <summary>
+    /// The HKMP skin ID of the local player, as last confirmed by the server.
+    /// </summary>
+    public byte LocalSkinId { get; private set; }
+
+    /// <summary>
+    /// Get the directory of the HKMP skin with the given ID.
+    /// </summary>
+    public bool TryGetSkinDirectory(byte skinId, out string directory) {
+        return _skinDirectories.TryGetValue(skinId, out directory);
+    }
+
+    // Fork: skin file transfer - end
 
     /// <summary>
     /// Custom Knight skins by their network ID (derived from the skin name), or null if not indexed yet.
@@ -237,13 +271,33 @@ internal class SkinManager {
     /// <param name="playerObject">The GameObject representing the player to update.</param>
     /// <param name="skinId">The ID of the skin to apply.</param>
     public void UpdatePlayerSkin(GameObject playerObject, byte skinId) {
+        UpdatePlayerSkin(playerObject, skinId, null);
+    }
+
+    /// <summary>
+    /// Update the player skin on the given player object. If the skin of the player with the given ID was received
+    /// over the network (fork: skin file transfer), that skin is used instead of a local skin with the same ID.
+    /// </summary>
+    /// <param name="playerObject">The GameObject representing the player to update.</param>
+    /// <param name="skinId">The ID of the skin to apply.</param>
+    /// <param name="playerId">The ID of the remote player, or null.</param>
+    public void UpdatePlayerSkin(GameObject playerObject, byte skinId, ushort? playerId) {
         if (playerObject == null) {
             return;
         }
 
+        NetworkPlayerSkin networkSkin = null;
+        if (playerId.HasValue && skinId != 0) {
+            networkSkin = NetworkSkinResolver?.Invoke(playerId.Value, skinId);
+        }
+
+        EffectSkinner.SetPlayerSkin(playerObject, skinId, networkSkin?.EffectSkinKey);
+
         var playerSkin = _defaultPlayerSkin;
 
-        if (skinId != 0 && !TryGetCustomKnightSkin(skinId, out playerSkin)) {
+        if (networkSkin != null) {
+            playerSkin = networkSkin.Body;
+        } else if (skinId != 0 && !TryGetCustomKnightSkin(skinId, out playerSkin)) {
             if (!_playerSkins.TryGetValue(skinId, out playerSkin)) {
                 Logger.Warn($"Tried to update skin with ID: {skinId}, but there was no such skin loaded");
 
@@ -258,24 +312,27 @@ internal class SkinManager {
             return;
         }
 
-        if (playerSkin.HasKnightTexture) {
+        // Fork: a network skin without one of the textures shows the vanilla one instead of the previous skin's
+        var fallback = networkSkin != null ? _defaultPlayerSkin : null;
+
+        if (playerSkin.HasKnightTexture || fallback is { HasKnightTexture: true }) {
             spriteAnimator
                 .GetClipByName("Idle")
                 .frames[0]
                 .spriteCollection
                 .spriteDefinitions[0]
                 .material
-                .mainTexture = playerSkin.KnightTexture;
+                .mainTexture = playerSkin.HasKnightTexture ? playerSkin.KnightTexture : fallback!.KnightTexture;
         }
 
-        if (playerSkin.HasSprintTexture) {
+        if (playerSkin.HasSprintTexture || fallback is { HasSprintTexture: true }) {
             spriteAnimator
                 .GetClipByName("Sprint")
                 .frames[0]
                 .spriteCollection
                 .spriteDefinitions[0]
                 .material
-                .mainTexture = playerSkin.SprintTexture;
+                .mainTexture = playerSkin.HasSprintTexture ? playerSkin.SprintTexture : fallback!.SprintTexture;
         }
     }
 
@@ -284,6 +341,8 @@ internal class SkinManager {
     /// </summary>
     /// <param name="skinId">The ID of the skin to apply.</param>
     public void UpdateLocalPlayerSkin(byte skinId) {
+        LocalSkinId = skinId;
+
         if (UsesCustomKnight) {
             // Custom Knight skins the local knight itself
             return;

@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
+using System.Collections.Generic;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
@@ -154,6 +156,7 @@ internal class Stun : AnimationEffect {
             damageEffect.FindGameObjectInChildren("Hit Crack"),
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerEffects, hitCrack);
         hitCrack.SetActive(true);
 
         // Instantiate a object responsible for particle effects
@@ -161,6 +164,7 @@ internal class Stun : AnimationEffect {
             damageEffect.FindGameObjectInChildren("Hit Pt 1"),
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerEffects, hitPt1);
         hitPt1.SetActive(true);
         // Play the particle effect
         hitPt1.GetComponent<ParticleSystem>().Play();
@@ -170,6 +174,7 @@ internal class Stun : AnimationEffect {
             damageEffect.FindGameObjectInChildren("Hit Pt 2"),
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerEffects, hitPt2);
         hitPt2.SetActive(true);
         // Play the particle effect
         hitPt2.GetComponent<ParticleSystem>().Play();
@@ -214,6 +219,7 @@ internal class Stun : AnimationEffect {
             localCarefreeShield,
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerEffects, carefreeShield);
         carefreeShield.SetActive(true);
 
         // Get the original audio source and its clip

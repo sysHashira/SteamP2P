@@ -7,6 +7,7 @@ using Hkmp.Api.Client;
 using Hkmp.Eventing;
 using Hkmp.Fsm;
 using Hkmp.Game.Client.Entity;
+using Hkmp.Game.Client.Skin;
 using Hkmp.Game.Client.Save;
 using Hkmp.Game.Command.Client;
 using Hkmp.Game.Server;
@@ -105,7 +106,29 @@ internal class ClientManager : IClientManager {
     /// <summary>
     /// Moves players left outside a closing arena to their teammate inside.
     /// </summary>
+    /// <summary>
+    /// Teleport to a teammate with /tp.
+    /// </summary>
+    private readonly TeammateTeleportManager _teammateTeleportManager;
+
+    // --- Fork: geo transfer and teammate arrows (geo/map agent) ---
+    /// <summary>
+    /// Give geo to a teammate with /geo.
+    /// </summary>
+    private readonly GeoTransferManager _geoTransferManager;
+
+    /// <summary>
+    /// Screen-edge arrows to teammates in other rooms.
+    /// </summary>
+    private readonly TeammateArrowManager _teammateArrowManager;
+    // --- End fork: geo transfer and teammate arrows ---
+
     private readonly ArenaTeleportManager _arenaTeleportManager;
+
+    /// <summary>
+    /// Fork: sends the local skin files to and receives skin files of other players from the server.
+    /// </summary>
+    private readonly SkinTransferClient _skinTransferClient;
 
     /// <summary>
     /// The FSM patcher instance.
@@ -255,10 +278,14 @@ internal class ClientManager : IClientManager {
         _arenaTeleportManager = new ArenaTeleportManager(
             netClient, serverSettings, _playerManager, _entityManager, _coopSpectatorManager
         );
+        _teammateTeleportManager = new TeammateTeleportManager(netClient, _playerManager, _coopSpectatorManager);
+        _geoTransferManager = new GeoTransferManager(netClient); // Fork: geo transfer
+        _teammateArrowManager = new TeammateArrowManager(netClient, modSettings, _mapManager, _playerData); // Fork
         _coopBalanceManager = new CoopBalanceManager(
             netClient, serverSettings, _playerManager, _entityManager, _coopSpectatorManager
         );
         _fsmPatcher = new FsmPatcher();
+        _skinTransferClient = new SkinTransferClient(netClient, _playerManager, _playerData, modSettings);
 
         _commandManager = new ClientCommandManager();
         var eventAggregator = new EventAggregator();
@@ -281,6 +308,9 @@ internal class ClientManager : IClientManager {
         _entityManager.Initialize();
         
         _saveManager.Initialize();
+
+        // Fork: skin file transfer
+        _skinTransferClient.Initialize();
         
         CustomHooks.Initialize();
         
@@ -332,6 +362,9 @@ internal class ClientManager : IClientManager {
         _coopBalanceManager.RegisterHooks();
         _coopSpectatorManager.RegisterHooks();
         _arenaTeleportManager.RegisterHooks();
+        _teammateTeleportManager.RegisterHooks();
+        _geoTransferManager.RegisterHooks(); // Fork: geo transfer
+        _teammateArrowManager.RegisterHooks(); // Fork: teammate arrows
         _fsmPatcher.RegisterHooks();
 
         if (_fullSynchronisation) {
@@ -363,6 +396,9 @@ internal class ClientManager : IClientManager {
         _coopBalanceManager.DeregisterHooks();
         _coopSpectatorManager.DeregisterHooks();
         _arenaTeleportManager.DeregisterHooks();
+        _teammateTeleportManager.DeregisterHooks();
+        _geoTransferManager.DeregisterHooks(); // Fork: geo transfer
+        _teammateArrowManager.DeregisterHooks(); // Fork: teammate arrows
         _fsmPatcher.DeregisterHooks();
 
         if (_fullSynchronisation) {
@@ -386,6 +422,7 @@ internal class ClientManager : IClientManager {
     /// </summary>
     private void RegisterCommands() {
         _commandManager.RegisterCommand(new AddonCommand(_addonManager, _netClient));
+        _commandManager.RegisterCommand(_geoTransferManager); // Fork: /geo
     }
 
     /// <summary>
@@ -440,6 +477,11 @@ internal class ClientManager : IClientManager {
             ClientUpdatePacketId.PlayerDeath,
             OnPlayerDeath
         );
+        // Fork: skin file transfer
+        _packetManager.RegisterClientUpdatePacketHandler<SkinTransferMessage>(
+            ClientUpdatePacketId.SkinTransfer,
+            _skinTransferClient.OnMessage
+        );
 
         // Register packet handlers related to full synchronisation
         if (_fullSynchronisation) {
@@ -482,6 +524,7 @@ internal class ClientManager : IClientManager {
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.ChatMessage);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.PlayerSetting);
         _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.PlayerDeath);
+        _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.SkinTransfer);
 
         if (_fullSynchronisation) {
             _packetManager.DeregisterClientUpdatePacketHandler(ClientUpdatePacketId.EntitySpawn);
@@ -574,6 +617,17 @@ internal class ClientManager : IClientManager {
     /// <param name="result">The result of the failed connection.</param>
     private void OnConnectFailed(ConnectionFailedResult result) {
         _uiManager.OnFailedConnect(result);
+
+        // --- Fork: explain fork build mismatches in chat (see ForkVersionCheck) ---
+        if (result is ConnectionFailedMessageResult messageResult &&
+            Hkmp.Networking.ForkVersionCheck.IsMismatchMessage(messageResult.Message)) {
+            UiManager.InternalChatBox.AddMessage(messageResult.Message);
+        } else if (result is ConnectionInvalidAddonsResult addonsResult &&
+                   Hkmp.Networking.ForkVersionCheck.RemoveMarker(addonsResult.AddonData) == null) {
+            // The host runs upstream HKMP or a fork build from before the version check
+            UiManager.InternalChatBox.AddMessage(Hkmp.Networking.ForkVersionCheck.MismatchMessage(null, Hkmp.Version.ForkVersion));
+        }
+        // --- End fork version check ---
 
         if (result.Reason == ConnectionFailedReason.InvalidAddons) {
             // Inform the user of the correct addons that the server needs
@@ -770,6 +824,7 @@ internal class ClientManager : IClientManager {
 
         // Destroy map icon
         _mapManager.RemoveEntryForPlayer(id);
+        _teammateArrowManager.RemovePlayer(id); // Fork: teammate arrows
 
         // Store a reference of the player data before removing it to pass to the API event
         _playerData.TryGetValue(id, out var playerData);
@@ -1112,7 +1167,8 @@ internal class ClientManager : IClientManager {
         }
 
         if (alwaysShowMapChanged || onlyCompassChanged) {
-            if (!_serverSettings.AlwaysShowMapIcons && !_serverSettings.OnlyBroadcastMapIconWithWaywardCompass) {
+            if (!_serverSettings.AlwaysShowMapIcons && !_serverSettings.OnlyBroadcastMapIconWithWaywardCompass &&
+                !_serverSettings.TeammateMapIcons) {
                 _mapManager.RemoveAllIcons();
             }
         }
@@ -1252,6 +1308,11 @@ internal class ClientManager : IClientManager {
     /// </summary>
     /// <param name="chatMessage">The ChatMessage packet data.</param>
     private void OnChatMessage(ChatMessage chatMessage) {
+        if (_teammateTeleportManager.TryHandleServerMessage(chatMessage.Message) ||
+            _geoTransferManager.TryHandleServerMessage(chatMessage.Message)) { // Fork: geo transfer
+            return;
+        }
+
         UiManager.InternalChatBox.AddMessage(chatMessage.Message);
     }
 
@@ -1268,6 +1329,11 @@ internal class ClientManager : IClientManager {
             } else {
                 _playerManager.OnPlayerTeamUpdate(false, settingUpdate.Team, settingUpdate.Id);
             }
+        }
+
+        // Fork: the server supports the skin file transfer
+        if (settingUpdate.Self && settingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.SkinTransfer)) {
+            _skinTransferClient.OnServerCapable();
         }
 
         if (settingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Skin)) {

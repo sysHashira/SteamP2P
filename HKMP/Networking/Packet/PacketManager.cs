@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Generic;
 using Hkmp.Logging;
@@ -866,6 +867,11 @@ internal class PacketManager {
     }
 
     /// <summary>
+    /// The size of the chunks that packets larger than this are split into when sending.
+    /// </summary>
+    public const int SplitChunkSize = 1200;
+
+    /// <summary>
     /// Handle received data and leftover data and store subsequent leftover data again.
     /// </summary>
     /// <param name="buffer">Byte array of the buffer containing received data. The entirety of the array does not
@@ -882,6 +888,21 @@ internal class PacketManager {
         }
 
         var currentData = receivedData;
+
+        // Fork fix: a packet larger than SplitChunkSize is sent as consecutive chunks of exactly SplitChunkSize bytes
+        // (the last one holds the rest). Over an unreliable transport a chunk can be lost; the next datagram was then
+        // glued to the incomplete packet, which desynchronised the stream: packets kept failing to parse until the
+        // connection timed out. Only continue the incomplete packet if this datagram has the size of its next chunk
+        if (leftoverData is { Length: > 1 }) {
+            var expectedLength = BitConverter.ToUInt16(leftoverData, 0);
+            var missing = expectedLength - (leftoverData.Length - 2);
+            var expectedChunk = System.Math.Min(missing, SplitChunkSize);
+            if (missing <= 0 || numReceived != expectedChunk) {
+                Logger.Debug(
+                    $"Dropping incomplete packet ({leftoverData.Length - 2}/{expectedLength} bytes), next datagram has {numReceived} bytes instead of {expectedChunk}");
+                leftoverData = null;
+            }
+        }
 
         // Check whether we have leftover data from the previous read, and concatenate the two byte arrays
         if (leftoverData is { Length: > 0 }) {

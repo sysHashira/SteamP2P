@@ -116,6 +116,16 @@ internal abstract class ServerManager : IServerManager {
     /// <summary>
     /// The whitelist command.
     /// </summary>
+    /// <summary>
+    /// The teleport-to-player command.
+    /// </summary>
+    private readonly IServerCommand _teleportCommand;
+
+    /// <summary>
+    /// Fork: the internal geo transfer command (relays /geo between players).
+    /// </summary>
+    private readonly IServerCommand _geoTransferCommand;
+
     private readonly IServerCommand _whiteListCommand;
     /// <summary>
     /// The authorize command.
@@ -145,6 +155,11 @@ internal abstract class ServerManager : IServerManager {
     /// The copy save command.
     /// </summary>
     private readonly IServerCommand _copySaveCommand;
+
+    /// <summary>
+    /// Fork: relays skin announcements and skin files between clients.
+    /// </summary>
+    private readonly SkinTransferServer _skinTransferServer;
     
     #endregion
 
@@ -204,6 +219,8 @@ internal abstract class ServerManager : IServerManager {
         _banList = BanList.LoadFromFile();
         
         _listCommand = new ListCommand(this);
+        _teleportCommand = new TeleportCommand(this);
+        _geoTransferCommand = new GeoTransferCommand(this); // Fork: geo transfer
         _whiteListCommand = new WhiteListCommand(_whiteList, this);
         _authorizeCommand = new AuthorizeCommand(_authorizedList, this);
         _announceCommand = new AnnounceCommand(_playerData, _netServer);
@@ -212,6 +229,9 @@ internal abstract class ServerManager : IServerManager {
         _teamCommand = new TeamCommand(this);
         _skinCommand = new SkinCommand(this);
         _copySaveCommand = new CopySaveCommand(this, ServerSaveData);
+
+        // Fork: skin file transfer
+        _skinTransferServer = new SkinTransferServer(_netServer, this);
     }
 
     #region Internal server manager methods
@@ -235,6 +255,8 @@ internal abstract class ServerManager : IServerManager {
     /// </summary>
     protected virtual void RegisterCommands() {
         CommandManager.RegisterCommand(_listCommand);
+        CommandManager.RegisterCommand(_teleportCommand);
+        CommandManager.RegisterCommand(_geoTransferCommand); // Fork: geo transfer
         CommandManager.RegisterCommand(_whiteListCommand);
         CommandManager.RegisterCommand(_authorizeCommand);
         CommandManager.RegisterCommand(_announceCommand);
@@ -253,6 +275,8 @@ internal abstract class ServerManager : IServerManager {
     /// </summary>
     protected virtual void DeregisterCommands() {
         CommandManager.DeregisterCommand(_listCommand);
+        CommandManager.DeregisterCommand(_teleportCommand);
+        CommandManager.DeregisterCommand(_geoTransferCommand); // Fork: geo transfer
         CommandManager.DeregisterCommand(_whiteListCommand);
         CommandManager.DeregisterCommand(_authorizeCommand);
         CommandManager.DeregisterCommand(_announceCommand);
@@ -308,6 +332,11 @@ internal abstract class ServerManager : IServerManager {
             ServerUpdatePacketId.PlayerSetting,
             OnPlayerSettingUpdate
         );
+        // Fork: skin file transfer
+        _packetManager.RegisterServerUpdatePacketHandler<SkinTransferMessage>(
+            ServerUpdatePacketId.SkinTransfer,
+            _skinTransferServer.OnMessage
+        );
 
         if (FullSynchronisation) {
             _packetManager.RegisterServerUpdatePacketHandler<EntitySpawn>(
@@ -344,6 +373,7 @@ internal abstract class ServerManager : IServerManager {
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.ChatMessage);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.ServerSettings);
         _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.PlayerSetting);
+        _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.SkinTransfer);
 
         if (FullSynchronisation) {
             _packetManager.DeregisterServerUpdatePacketHandler(ServerUpdatePacketId.EntitySpawn);
@@ -652,7 +682,8 @@ internal abstract class ServerManager : IServerManager {
             }
 
             // If the map icons need to be broadcast, we add the data to the next packet
-            if (InternalServerSettings.AlwaysShowMapIcons || InternalServerSettings.OnlyBroadcastMapIconWithWaywardCompass) {
+            if (InternalServerSettings.AlwaysShowMapIcons || InternalServerSettings.OnlyBroadcastMapIconWithWaywardCompass ||
+                InternalServerSettings.TeammateMapIcons) {
                 foreach (var idPlayerDataPair in _playerData) {
                     if (idPlayerDataPair.Key == id) {
                         continue;
@@ -1134,7 +1165,9 @@ internal abstract class ServerManager : IServerManager {
 
         if (ServerSaveData.IsSteelSoul()) {
             // We are running a Steel Soul save file, so we wipe the player-specific data for the player
-            ServerSaveData.PlayerSaveData.Remove(playerData.AuthKey);
+            lock (ServerSaveData.Lock) {
+                ServerSaveData.PlayerSaveData.Remove(playerData.AuthKey);
+            }
             
             Logger.Info("  Wiped player save data (Steel Soul)");
         }
@@ -1262,6 +1295,8 @@ internal abstract class ServerManager : IServerManager {
     private void HandleInvalidLoginAddons(ServerInfo serverInfo) {
         serverInfo.ConnectionResult = ServerConnectionResult.InvalidAddons;
         serverInfo.AddonData.AddRange(AddonManager.GetNetworkedAddonData());
+        // Fork: tell the client our fork build, so it does not report the host as outdated (ForkVersionCheck)
+        serverInfo.AddonData = Hkmp.Networking.ForkVersionCheck.WithMarker(serverInfo.AddonData);
     }
 
     /// <summary>
@@ -1299,6 +1334,16 @@ internal abstract class ServerManager : IServerManager {
             }
         }
         
+        // --- Fork: reject clients running another build of the fork (see ForkVersionCheck) ---
+        if (!Hkmp.Networking.ForkVersionCheck.CheckClient(clientInfo.AddonData, out var forkVersionMessage)) {
+            Logger.Info($"  Client runs another fork build, rejected connection: {forkVersionMessage}");
+
+            serverInfo.ConnectionResult = ServerConnectionResult.RejectedOther;
+            serverInfo.ConnectionRejectedMessage = forkVersionMessage;
+            return;
+        }
+        // --- End fork version check ---
+
         // Check whether the username is valid
         if (clientInfo.Username.Length > MaxUsernameLength) {
             Logger.Debug("  Client has username that is too long, rejected connection");
@@ -1554,6 +1599,11 @@ internal abstract class ServerManager : IServerManager {
     /// <param name="id">The ID of the player.</param>
     /// <param name="playerSettingUpdate">The <see cref="ServerPlayerSettingUpdate"/> packet data.</param>
     private void OnPlayerSettingUpdate(ushort id, ServerPlayerSettingUpdate playerSettingUpdate) {
+        // Fork: the client supports the skin file transfer
+        if (playerSettingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.SkinTransfer)) {
+            _skinTransferServer.OnClientCapable(id);
+        }
+
         if (playerSettingUpdate.UpdateTypes.Contains(PlayerSettingUpdateType.Team)) {
             if (TryUpdatePlayerTeam(id, playerSettingUpdate.Team, out var reason)) {
                 SendMessage(id, $"Team changed to '{playerSettingUpdate.Team}'");
@@ -1577,6 +1627,13 @@ internal abstract class ServerManager : IServerManager {
     /// <param name="id">The ID of the player.</param>
     /// <param name="packet">The SaveUpdate packet data.</param>
     protected virtual void OnSaveUpdate(ushort id, SaveUpdate packet) {
+        // Fork fix: the game thread enumerates this data when the host saves, see ServerSaveData.Snapshot
+        lock (ServerSaveData.Lock) {
+            OnSaveUpdateLocked(id, packet);
+        }
+    }
+
+    private void OnSaveUpdateLocked(ushort id, SaveUpdate packet) {
         if (!FullSynchronisation) {
             return;
         }

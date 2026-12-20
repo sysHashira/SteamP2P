@@ -27,6 +27,12 @@ internal class NetServerClient {
     public ushort Id { get; }
 
     /// <summary>
+    /// Bytes of an incomplete packet received from this client, completed by its next datagram. Per client, since
+    /// datagrams of different clients are processed interleaved.
+    /// </summary>
+    public byte[] LeftoverData;
+
+    /// <summary>
     /// Whether the client is registered.
     /// </summary>
     public bool IsRegistered { get; set; }

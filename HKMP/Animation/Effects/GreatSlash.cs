@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
@@ -36,6 +38,7 @@ internal class GreatSlash : ParryableEffect {
             greatSlashObject,
             playerAttacks.transform
         );
+        EffectSkinner.Apply(playerObject, greatSlash);
         greatSlash.layer = 17;
         
         // Check which direction the knight is facing for the damages_enemy FSM

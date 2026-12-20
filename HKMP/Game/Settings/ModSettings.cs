@@ -60,6 +60,18 @@ internal class ModSettings {
     public bool EnableSteamP2P { get; set; } = true;
 
     /// <summary>
+    /// Fork: whether to show arrows at the screen edge that point to teammates in other rooms.
+    /// </summary>
+    // ReSharper disable once AutoPropertyCanBeMadeGetOnly.Global
+    public bool ShowTeammateArrows { get; set; } = true;
+
+    /// <summary>
+    /// Fork: whether skin files are sent to and received from other players (skin file transfer).
+    /// </summary>
+    // ReSharper disable once AutoPropertyCanBeMadeGetOnly.Global
+    public bool SkinTransfer { get; set; } = true;
+
+    /// <summary>
     /// The last used server settings in a hosted server.
     /// </summary>
     public ServerSettings ServerSettings { get; set; }

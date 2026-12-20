@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
@@ -48,6 +50,7 @@ internal class Focus : AnimationEffect {
                     dustLObject,
                     playerEffects.transform
                 );
+                EffectSkinner.Apply(playerObject, dust);
                 // Give it a name so we can reference it later
                 dust.name = dustName;
             }
@@ -73,6 +76,7 @@ internal class Focus : AnimationEffect {
                 linesAnimationObject,
                 playerEffects.transform
             );
+            EffectSkinner.Apply(playerObject, linesAnimation);
             // Give it a name so we can reference it later
             linesAnimation.name = "Lines Anim";
         }
@@ -100,6 +104,7 @@ internal class Focus : AnimationEffect {
                         shellAnimationObject,
                         playerEffects.transform
                     );
+                    EffectSkinner.Apply(playerObject, shellAnimation);
                     if (baldurLastHit) {
                         shellAnimation.name = "Shell Animation Last";
                     } else {

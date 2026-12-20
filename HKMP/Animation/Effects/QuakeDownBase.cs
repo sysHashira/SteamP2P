@@ -1,4 +1,6 @@
-﻿using Hkmp.Util;
+﻿// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
+using Hkmp.Util;
 using UnityEngine;
 
 namespace Hkmp.Animation.Effects;
@@ -29,6 +31,7 @@ internal abstract class QuakeDownBase : AnimationEffect {
             localPlayerSpells.FindGameObjectInChildren("Q Flash Start"),
             playerSpells.transform
         );
+        EffectSkinner.Apply(playerObject, qFlashStart);
         qFlashStart.SetActive(true);
         // And destroy it after a second
         Object.Destroy(qFlashStart, 1);
@@ -38,6 +41,7 @@ internal abstract class QuakeDownBase : AnimationEffect {
             localPlayerSpells.FindGameObjectInChildren("SD Sharp Flash"),
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerObject, sdSharpFlash);
         sdSharpFlash.SetActive(true);
         // And destroy it after a second
         Object.Destroy(sdSharpFlash, 1);
@@ -48,6 +52,7 @@ internal abstract class QuakeDownBase : AnimationEffect {
             localPlayerSpells.FindGameObjectInChildren(qTrailPrefabName),
             playerSpells.transform
         );
+        EffectSkinner.Apply(playerObject, qTrail);
         qTrail.layer = 17;
         qTrail.SetActive(true);
         // Assign a name so we reference it later, when we need to delete it

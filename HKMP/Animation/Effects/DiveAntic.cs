@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
@@ -36,6 +38,7 @@ internal class DiveAntic : AnimationEffect {
             localSpellControl.gameObject.FindGameObjectInChildren("Q Charge"),
             playerSpellControl.transform
         );
+        EffectSkinner.Apply(playerObject, qCharge);
         qCharge.SetActive(true);
         // Set the name, so we can reference it later, when we need to destroy it
         qCharge.name = "Q Charge";

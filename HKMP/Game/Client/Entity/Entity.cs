@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -1096,9 +1097,18 @@ internal class Entity {
             Logger.Debug($"  Only using actions: {string.Join(", ", newActions.Select(a => a.GetType().ToString()))}");
 
             // Replace the actions, set the state and reset the actions again
+            // A game action can throw on entering the state (e.g. DistanceFly of an Aspid without a target). The state
+            // is switched before its actions run, so log it, always restore the full action list and continue with
+            // the other FSMs, otherwise the state keeps the reduced action list and the enemy stays broken
             state.Actions = newActions;
-            fsm.SetState(snapshot.CurrentState);
-            state.Actions = oldActions;
+            try {
+                fsm.SetState(snapshot.CurrentState);
+            } catch (Exception e) {
+                Logger.Warn(
+                    $"Entering state '{snapshot.CurrentState}' of FSM '{fsm.Fsm.Name}' threw while making entity ({Id}, {Type}) host: {e.GetType().Name}: {e.Message}");
+            } finally {
+                state.Actions = oldActions;
+            }
         }
     }
 

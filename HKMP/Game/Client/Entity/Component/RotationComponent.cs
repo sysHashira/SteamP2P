@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using Hkmp.Networking.Client;
 using Hkmp.Networking.Packet.Data;
 using Hkmp.Util;
@@ -60,6 +61,11 @@ internal class RotationComponent : EntityComponent {
         SetRotation(GameObject.Client);
         
         void SetRotation(GameObject obj) {
+            // The object can be destroyed already (e.g. Colosseum enemies that despawn), skip it then
+            if (obj == null) {
+                return;
+            }
+
             var transform = obj.transform;
             var eulerAngles = transform.eulerAngles;
             transform.eulerAngles = new Vector3(

@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
@@ -26,6 +28,7 @@ internal class CrystalDashHitWall : AnimationEffect {
             heroEffects.FindGameObjectInChildren("Wall Hit Effect"),
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerObject, wallHitEffect);
         wallHitEffect.LocateMyFSM("FSM").InsertMethod("Destroy", 1, () => Object.Destroy(wallHitEffect));
 
         var audioSourceObject = AudioUtil.GetAudioSourceObject(playerObject);

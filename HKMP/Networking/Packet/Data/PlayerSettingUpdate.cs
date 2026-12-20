@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System.Collections.Generic;
 using Hkmp.Game;
 
@@ -133,5 +134,11 @@ internal class ServerPlayerSettingUpdate : IPacketData {
 /// </summary>
 internal enum PlayerSettingUpdateType {
     Team = 0,
-    Skin = 1
+    Skin = 1,
+
+    /// <summary>
+    /// Fork: no data, signals support for the skin file transfer (client to server: the client supports it; server
+    /// to client in a self update: the server supports it). Peers with an older DLL ignore the unknown flag bit.
+    /// </summary>
+    SkinTransfer = 2
 }

@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Timers;
 using Hkmp.Concurrency;
@@ -28,7 +29,7 @@ internal abstract class UdpUpdateManager<TOutgoing, TPacketId> : UdpUpdateManage
     /// <summary>
     /// The time in milliseconds to disconnect after not receiving any updates.
     /// </summary>
-    private const int ConnectionTimeout = 5000;
+    public const int ConnectionTimeout = 10000;
 
     /// <summary>
     /// The MTU (maximum transfer unit) to use to send packets with. If the length of a packet exceeds this, we break
@@ -36,7 +37,7 @@ internal abstract class UdpUpdateManager<TOutgoing, TPacketId> : UdpUpdateManage
     /// cases and do not rely on smaller network devices for the breaking up as this could impact performance.
     /// This size is lower than the limit for DTLS packets, since there is a slight DTLS overhead for packets.
     /// </summary>
-    private const int PacketMtu = 1200;
+    private const int PacketMtu = Packet.PacketManager.SplitChunkSize;
 
     /// <summary>
     /// The number of sequence numbers to store in the received queue to construct ack fields with and

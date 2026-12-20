@@ -481,7 +481,7 @@ internal class PlayerManager {
         AddNameToPlayer(playerContainer, name, team);
 
         // Let the SkinManager update the skin
-        _skinManager.UpdatePlayerSkin(playerObject, skinId);
+        _skinManager.UpdatePlayerSkin(playerObject, skinId, playerData.Id);
 
         // Store the player data
         playerData.PlayerContainer = playerContainer;
@@ -696,8 +696,29 @@ internal class PlayerManager {
             return;
         }
 
-        _skinManager.UpdatePlayerSkin(playerData.PlayerObject, skinId);
+        _skinManager.UpdatePlayerSkin(playerData.PlayerObject, skinId, playerId);
     }
+
+    // Fork: skin file transfer - begin
+
+    /// <summary>
+    /// The skin manager, used by the skin file transfer.
+    /// </summary>
+    public SkinManager SkinManager => _skinManager;
+
+    /// <summary>
+    /// Re-apply the current skin of a remote player, e.g. after its skin files were received.
+    /// </summary>
+    public void RefreshPlayerSkin(ushort playerId) {
+        if (!_playerData.TryGetValue(playerId, out var playerData) || !playerData.IsInLocalScene ||
+            playerData.PlayerObject == null) {
+            return;
+        }
+
+        _skinManager.UpdatePlayerSkin(playerData.PlayerObject, playerData.SkinId, playerId);
+    }
+
+    // Fork: skin file transfer - end
 
     /// <summary>
     /// Reset the skins of all players.

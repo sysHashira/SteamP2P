@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
@@ -35,6 +37,7 @@ internal class DashSlash : ParryableEffect {
             dashSlashObject,
             playerObject.transform.parent
         );
+        EffectSkinner.Apply(playerObject, dashSlash);
         dashSlash.layer = 17;
 
         // Since we anchor the dash slash on the player container instead of the player object

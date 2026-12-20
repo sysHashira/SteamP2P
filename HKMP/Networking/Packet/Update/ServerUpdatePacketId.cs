@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 namespace Hkmp.Networking.Packet.Update;
 
 /// <summary>
@@ -77,5 +78,11 @@ public enum ServerUpdatePacketId {
     /// <summary>
     /// Player settings are update for the local player.
     /// </summary>
-    PlayerSetting = 14
+    PlayerSetting = 14,
+
+    /// <summary>
+    /// Fork: skin file transfer (announcements, requests and blocks of skin files). Only sent to servers that
+    /// confirmed support. Note: a 17th ID here would widen the ID flag from ushort to uint on the wire.
+    /// </summary>
+    SkinTransfer = 15
 }

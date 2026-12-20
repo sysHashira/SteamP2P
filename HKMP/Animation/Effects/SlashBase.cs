@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using System.Collections.Generic;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
@@ -60,6 +62,7 @@ internal abstract class SlashBase : ParryableEffect {
         // Instantiate the slash gameObject from the given prefab
         // and use the attack gameObject as transform reference
         var slash = Object.Instantiate(prefab, playerAttacks.transform);
+        EffectSkinner.Apply(playerObject, slash);
         slash.layer = 17;
         
         float direction;
@@ -232,6 +235,7 @@ internal abstract class SlashBase : ParryableEffect {
             playerObject.transform.position,
             Quaternion.identity
         );
+        EffectSkinner.Apply(playerObject, elegyBeam);
 
         elegyBeam.SetActive(true);
         elegyBeam.layer = 22;

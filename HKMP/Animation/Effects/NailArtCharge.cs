@@ -1,4 +1,6 @@
-﻿using Hkmp.Util;
+﻿// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
+using Hkmp.Util;
 using UnityEngine;
 
 namespace Hkmp.Animation.Effects;
@@ -24,6 +26,7 @@ internal class NailArtCharge : AnimationEffect {
             artChargeObject,
             playerAttacks.transform
         );
+        EffectSkinner.Apply(playerObject, artCharge);
         // Give it a name, so we can reference it when it needs to be destroyed
         artCharge.name = "Nail Art Charge";
         // Set is to active to start the animation

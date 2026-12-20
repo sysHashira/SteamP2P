@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
@@ -23,6 +25,7 @@ internal class CrystalDash : AnimationEffect {
                 sdBurstObject,
                 playerEffects.transform
             );
+            EffectSkinner.Apply(playerObject, sdBurst);
             sdBurst.SetActive(true);
 
             // Make sure to destroy it once the FSM state machine is also done
@@ -37,6 +40,7 @@ internal class CrystalDash : AnimationEffect {
                 sdTrailObject,
                 playerEffects.transform
             );
+            EffectSkinner.Apply(playerObject, sdTrail);
             sdTrail.SetActive(true);
 
             // Give it a name, so we reference it later when it needs to be destroyed
@@ -66,6 +70,7 @@ internal class CrystalDash : AnimationEffect {
                     sdBurstGlowObject,
                     playerEffects.transform
                 );
+                EffectSkinner.Apply(playerObject, sdBurstGlow);
                 sdBurstGlow.SetActive(true);
             }
         }
@@ -102,6 +107,7 @@ internal class CrystalDash : AnimationEffect {
             particleEmitAction.gameObject.GameObject.Value,
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerObject, particleEmitter);
         particleEmitter.name = "Dash Particle Emitter";
         particleEmitter.GetComponent<ParticleSystem>().Emit(100);
 

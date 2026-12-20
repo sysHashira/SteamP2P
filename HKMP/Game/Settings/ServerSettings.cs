@@ -47,6 +47,16 @@ public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
     [ModMenuSetting("Arena Teleport", "Players left outside a closing arena are moved to their teammate inside")]
     public bool ArenaTeleport { get; set; } = true;
 
+    // --- Fork: teammate map icons (geo/map agent) ---
+    /// <summary>
+    /// Whether the map icons of all players are always broadcast and shown, without Wayward Compass. Also needed
+    /// for the screen-edge arrows that point to teammates in other rooms.
+    /// </summary>
+    [SettingAlias("teammatemap", "coopmap")]
+    [ModMenuSetting("Teammates On Map", "Always show teammates on the map and with arrows at the screen edge")]
+    public bool TeammateMapIcons { get; set; } = true;
+    // --- End fork: teammate map icons ---
+
     /// <inheritdoc />
     [SettingAlias("pvp")]
     [ModMenuSetting("PvP", "Player versus Player damage")]

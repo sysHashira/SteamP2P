@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using System.Collections;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
@@ -65,6 +67,7 @@ internal abstract class CrystalDashChargeBase : AnimationEffect {
             chargeEffectObject.gameObject.GameObject.Value,
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerObject, chargeEffect);
 
         // Assign a name, so we can reference it later
         chargeEffect.name = "Charge Effect";
@@ -86,6 +89,7 @@ internal abstract class CrystalDashChargeBase : AnimationEffect {
             blingEffectObject.gameObject.GameObject.Value,
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerObject, blingEffect);
 
         blingEffect.SetActive(true);
 

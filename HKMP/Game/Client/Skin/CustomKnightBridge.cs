@@ -198,6 +198,114 @@ internal static class CustomKnightBridge {
     }
 
     /// <summary>
+    /// A texture that Custom Knight skins (e.g. "VS.png" for Vengeful Spirit), with the game objects' current
+    /// texture, the vanilla texture and the materials it is applied to, as far as Custom Knight exposes them.
+    /// </summary>
+    public class SkinnableTexture {
+        public string FileName;
+        public UnityEngine.Texture CurrentTexture;
+        public UnityEngine.Texture DefaultTexture;
+        public readonly List<UnityEngine.Material> Materials = new();
+    }
+
+    /// <summary>
+    /// Get the textures Custom Knight skins on the local knight and its effects (its SkinManager.Skinables).
+    /// </summary>
+    public static List<SkinnableTexture> GetSkinnableTextures() {
+        var result = new List<SkinnableTexture>();
+        if (!IsAvailable) {
+            return result;
+        }
+
+        try {
+            const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            var skinablesMember = (object) _skinManagerType.GetField(
+                "Skinables", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
+            )?.GetValue(null) ?? _skinManagerType.GetProperty(
+                "Skinables", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
+            )?.GetValue(null);
+
+            if (skinablesMember is not System.Collections.IDictionary skinables) {
+                Logger.Warn("Custom Knight Skinables not found, effects of other players use the local skin");
+                return result;
+            }
+
+            foreach (System.Collections.DictionaryEntry entry in skinables) {
+                var skinable = entry.Value;
+                if (skinable == null) {
+                    continue;
+                }
+
+                var type = skinable.GetType();
+                var ckTex = GetMember(type, "ckTex", all, skinable);
+                if (ckTex == null) {
+                    continue;
+                }
+
+                var texType = ckTex.GetType();
+                var fileName = GetMember(texType, "fileName", all, ckTex) as string;
+                if (string.IsNullOrEmpty(fileName)) {
+                    continue;
+                }
+
+                var info = new SkinnableTexture {
+                    FileName = fileName,
+                    CurrentTexture = GetMember(texType, "currentTexture", all, ckTex) as UnityEngine.Texture,
+                    DefaultTexture = GetMember(texType, "defaultTex", all, ckTex) as UnityEngine.Texture
+                };
+
+                // Materials the texture is applied to (Skinable_Single.material / Skinable_Multiple.materials).
+                // Reading them may throw for skinables whose objects are not loaded yet, which is fine
+                try {
+                    if (GetMember(type, "material", all, skinable) is UnityEngine.Material material) {
+                        info.Materials.Add(material);
+                    }
+                } catch (Exception) {
+                    // Not available right now
+                }
+
+                try {
+                    if (GetMember(type, "materials", all, skinable) is System.Collections.IEnumerable materials) {
+                        foreach (var m in materials) {
+                            if (m is UnityEngine.Material mat && mat != null) {
+                                info.Materials.Add(mat);
+                            }
+                        }
+                    }
+                } catch (Exception) {
+                    // Not available right now
+                }
+
+                result.Add(info);
+            }
+        } catch (Exception e) {
+            Logger.Error($"Could not read Custom Knight skinables: {e}");
+        }
+
+        return result;
+    }
+
+    private static object GetMember(Type type, string name, BindingFlags flags, object instance) {
+        for (var t = type; t != null; t = t.BaseType) {
+            var field = t.GetField(name, flags | BindingFlags.DeclaredOnly);
+            if (field != null) {
+                return field.GetValue(instance);
+            }
+
+            var property = t.GetProperty(name, flags | BindingFlags.DeclaredOnly);
+            if (property != null && property.GetIndexParameters().Length == 0) {
+                try {
+                    return property.GetValue(instance, null);
+                } catch (TargetInvocationException e) {
+                    throw e.InnerException ?? e;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Subscribe to skin changes made in Custom Knight (from its own menu or through <see cref="SetSkin"/>).
     /// </summary>
     public static void SubscribeSkinChanged(Action callback) {

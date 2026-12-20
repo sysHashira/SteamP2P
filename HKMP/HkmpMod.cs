@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿// Modified 2026-12 in the HKMP Steam P2P fork (fork version check). See FORK_CHANGES.md.
+using System.Collections.Generic;
 using Hkmp.Game.Server.Save;
 using Hkmp.Game.Settings;
 using Hkmp.Logging;
@@ -42,7 +43,7 @@ internal class HkmpMod : Mod, IGlobalSettings<ModSettings>, ILocalSettings<ModSa
 
     /// <inheritdoc />
     public override string GetVersion() {
-        return Version.String;
+        return Version.Full;
     }
 
     /// <inheritdoc />
@@ -60,7 +61,7 @@ internal class HkmpMod : Mod, IGlobalSettings<ModSettings>, ILocalSettings<ModSa
         // Add the logger that logs to the ModLog
         Logger.AddLogger(new ModLogger());
 
-        Logger.Info($"Initializing HKMP v{Version.String}");
+        Logger.Info($"Initializing HKMP v{Version.Full}");
 
         // Create a persistent gameObject where we can add the MonoBehaviourUtil to
         var gameObject = new GameObject("HKMP Persistent GameObject");
@@ -76,6 +77,8 @@ internal class HkmpMod : Mod, IGlobalSettings<ModSettings>, ILocalSettings<ModSa
             _gameManager.NetClient
         );
         _modMenu.Initialize();
+        // Fork: remove the previous DLL left behind by an update
+        Hkmp.Game.Client.ModUpdater.CleanUpOldFiles();
     }
 
     /// <inheritdoc />

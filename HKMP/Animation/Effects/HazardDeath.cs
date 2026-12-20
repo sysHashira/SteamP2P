@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using System.Collections;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
@@ -62,6 +64,7 @@ internal class HazardDeath : AnimationEffect {
                 playerObject.transform.position,
                 Quaternion.identity
             );
+            EffectSkinner.Apply(playerObject, acidDeath);
             var fsm = acidDeath.GetComponent<PlayMakerFSM>();
             
             // Obtain the audio actions for the hero damage and acid splash sounds

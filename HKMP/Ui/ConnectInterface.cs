@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam connect, fork version display). See FORK_CHANGES.md.
 using System;
 using System.Collections;
 using Hkmp.Game.Server;
@@ -141,6 +142,17 @@ internal class ConnectInterface {
         // Let the user know that the connection failed based on the result
         switch (result.Reason) {
             case ConnectionFailedReason.InvalidAddons:
+                // Fork: a host without the fork version marker runs upstream HKMP or an older fork build
+                if (Hkmp.Networking.ForkVersionCheck.FindVersion(
+                        ((ConnectionInvalidAddonsResult) result).AddonData
+                    ) == null) {
+                    SetFeedbackText(
+                        Color.red,
+                        Hkmp.Networking.ForkVersionCheck.MismatchMessage(null, Hkmp.Version.ForkVersion)
+                    );
+                    break;
+                }
+
                 SetFeedbackText(Color.red, "Failed to connect:\nInvalid addons");
                 break;
             case ConnectionFailedReason.SocketException:
@@ -174,6 +186,16 @@ internal class ConnectInterface {
         var y = 1080f - 400f;
 
         const float labelHeight = 20f;
+
+        // Fork: show the exact build, so players can compare it before connecting (see ForkVersionCheck)
+        var versionText = new TextComponent(
+            _connectGroup,
+            new Vector2(x, y + 44f),
+            new Vector2(300f, labelHeight),
+            $"Версия мода: {Hkmp.Version.Full}",
+            UiManager.SubTextFontSize
+        );
+        versionText.SetColor(Color.gray);
 
         // ReSharper disable once ObjectCreationAsStatement
         new TextComponent(
@@ -322,6 +344,13 @@ internal class ConnectInterface {
         _addressInput.SetInput(address);
         SetFeedbackText(Color.white, "Joining friend through Steam...");
         OnConnectButtonPressed();
+    }
+
+    /// <summary>
+    /// Show an error in the feedback text without connecting, e.g. when a Steam lobby reports another fork build.
+    /// </summary>
+    public void ShowError(string message) {
+        SetFeedbackText(Color.red, message);
     }
 
     /// <summary>

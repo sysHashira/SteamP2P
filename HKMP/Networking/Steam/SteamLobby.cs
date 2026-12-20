@@ -21,6 +21,12 @@ internal static class SteamLobby {
     /// </summary>
     private const string HostKey = "hkmp_host";
 
+    /// <summary>
+    /// Lobby data key holding the host's fork version (<see cref="Version.ForkVersion"/>). Missing for lobbies of
+    /// fork builds from before the version check.
+    /// </summary>
+    private const string VersionKey = "hkmp_version";
+
     private const int MaxLobbyMembers = 16;
 
     private static bool _initialized;
@@ -45,6 +51,13 @@ internal static class SteamLobby {
     /// Called on the main thread with the host's SteamID64 when the user asked Steam to join a friend's game.
     /// </summary>
     public static event Action<ulong> JoinHostRequested;
+
+    /// <summary>
+    /// Called on the main thread with the host's SteamID64 and fork version instead of
+    /// <see cref="JoinHostRequested"/> when the friend's lobby reports another fork build. The connection would be
+    /// rejected by the host anyway, so it is not attempted.
+    /// </summary>
+    public static event Action<ulong, string> JoinHostVersionMismatch;
 
     /// <summary>
     /// Whether we host a lobby that friends can join.
@@ -163,11 +176,12 @@ internal static class SteamLobby {
 
         _hostLobby = result.m_ulSteamIDLobby;
         SteamMatchmaking.SetLobbyData(lobby, HostKey, SteamP2P.LocalSteamId.ToString());
+        SteamMatchmaking.SetLobbyData(lobby, VersionKey, Version.ForkVersion);
         SteamMatchmaking.SetLobbyJoinable(lobby, true);
 
         // Makes "Join game" in the friends list deliver the lobby to the joining friend
         SteamFriends.SetRichPresence("connect", $"{ConnectLobbyArgument} {_hostLobby}");
-        SteamFriends.SetRichPresence("status", "HKMP");
+        SteamFriends.SetRichPresence("status", $"HKMP {Version.Full}");
 
         Logger.Info($"Created Steam lobby {_hostLobby}, friends can join through Steam");
     }
@@ -217,10 +231,23 @@ internal static class SteamLobby {
             hostId = SteamMatchmaking.GetLobbyOwner(lobby).m_SteamID;
         }
 
+        var hostVersion = SteamMatchmaking.GetLobbyData(lobby, VersionKey);
+
         // The lobby is only used to find the host, the connection itself goes over Steam P2P
         SteamMatchmaking.LeaveLobby(lobby);
 
-        Logger.Info($"Entered Steam lobby {lobby.m_SteamID}, host: {hostId}");
+        Logger.Info($"Entered Steam lobby {lobby.m_SteamID}, host: {hostId}, host version: " +
+                    $"{(string.IsNullOrEmpty(hostVersion) ? "unknown (older build)" : hostVersion)}, " +
+                    $"local version: {Version.ForkVersion}");
+
+        // An empty version means a fork build from before the version check: try anyway, the login handshake
+        // then reports the mismatch (see ForkVersionCheck)
+        if (!string.IsNullOrEmpty(hostVersion) && hostVersion != Version.ForkVersion) {
+            Logger.Warn($"Not joining Steam host {hostId}: fork version {hostVersion} differs from ours");
+            JoinHostVersionMismatch?.Invoke(hostId, hostVersion);
+            return;
+        }
+
         JoinHostRequested?.Invoke(hostId);
     }
 

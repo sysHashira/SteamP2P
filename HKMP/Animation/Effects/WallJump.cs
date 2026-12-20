@@ -1,4 +1,6 @@
-﻿using Hkmp.Util;
+﻿// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
+using Hkmp.Util;
 using UnityEngine;
 
 namespace Hkmp.Animation.Effects;
@@ -16,6 +18,7 @@ internal class WallJump : AnimationEffect {
             wallPuffPrefab,
             playerEffects.transform
         );
+        EffectSkinner.Apply(playerObject, wallPuff);
         wallPuff.SetActive(true);
 
         // Invert the x scale, because for some reason, the effect is flipped by default

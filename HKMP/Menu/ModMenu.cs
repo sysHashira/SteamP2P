@@ -182,6 +182,26 @@ internal class ModMenu {
     }
 
     /// <summary>
+    /// Fork: the "Check For Update" button, whose description shows the progress and result.
+    /// </summary>
+    private MenuButton _updateButton;
+
+    /// <summary>
+    /// Fork: show the update status in the description of the update button and in the log.
+    /// </summary>
+    private void SetUpdateStatus(string status) {
+        if (_updateButton == null) {
+            return;
+        }
+
+        var description = _updateButton.gameObject.transform.Find("Description");
+        var text = description != null ? description.GetComponent<Text>() : null;
+        if (text != null) {
+            text.text = status;
+        }
+    }
+
+    /// <summary>
     /// Create the mod menu for HKMP. This consists of client-side settings (such as HUD elements and keybinds) and
     /// server settings.
     /// </summary>
@@ -214,6 +234,17 @@ internal class ModMenu {
                         Text = MenuLocalization.T("Menu for changing the settings of the server for authorized players")
                     }
                 });
+
+                // Fork: check the fork's GitHub "updates" branch for a newer HKMP.dll and download it
+                c.AddMenuButton("Check For Update", new MenuButtonConfig {
+                    Label = MenuLocalization.T("Check For Update"),
+                    SubmitAction = _ => Hkmp.Game.Client.ModUpdater.CheckForUpdate(SetUpdateStatus),
+                    Proceed = false,
+                    CancelAction = _ => UIManager.instance.UIGoToDynamicMenu(modListMenu),
+                    Description = new DescriptionInfo {
+                        Text = MenuLocalization.T("Installed version") + ": " + Hkmp.Version.Full
+                    }
+                }, out _updateButton);
 
                 c.AddMenuButton("Invite Steam Friends", new MenuButtonConfig {
                     Label = MenuLocalization.T("Invite Steam Friends"),
@@ -315,6 +346,14 @@ internal class ModMenu {
                             Values = [MenuLocalization.T("Off"), MenuLocalization.T("On")],
                             Saver = index => _modSettings.DisplayPing = index == 1,
                             Loader = () => _modSettings.DisplayPing ? 1 : 0
+                        },
+                        // Fork: teammate arrows
+                        new IMenuMod.MenuEntry {
+                            Name = MenuLocalization.T("Teammate Arrows"),
+                            Description = MenuLocalization.T("Arrows at the screen edge that point to teammates in other rooms"),
+                            Values = [MenuLocalization.T("Off"), MenuLocalization.T("On")],
+                            Saver = index => _modSettings.ShowTeammateArrows = index == 1,
+                            Loader = () => _modSettings.ShowTeammateArrows ? 1 : 0
                         }
                     ],
                     c,

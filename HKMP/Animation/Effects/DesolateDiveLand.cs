@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using System.Collections;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
@@ -52,6 +54,7 @@ internal class DesolateDiveLand : DamageAnimationEffect {
             qSlamObject,
             playerSpells.transform
         );
+        EffectSkinner.Apply(playerObject, quakeSlam);
         quakeSlam.SetActive(true);
         quakeSlam.layer = 9;
 
@@ -75,6 +78,7 @@ internal class DesolateDiveLand : DamageAnimationEffect {
             qPillarObj,
             playerSpells.transform
         );
+        EffectSkinner.Apply(playerObject, quakePillar);
         quakePillar.SetActive(true);
 
         // Wait a second

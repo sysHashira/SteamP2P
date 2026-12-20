@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System.Collections.Generic;
 using Hkmp.Game.Client.Save;
 using Hkmp.Logging;
@@ -76,12 +77,39 @@ internal class ServerSaveData {
     }
 
     /// <summary>
+    /// Lock for the dictionaries: the server thread writes save updates while the game thread saves the file.
+    /// </summary>
+    public readonly object Lock = new();
+
+    /// <summary>
+    /// Copy of the save data, taken under the lock, for writing it to the save file on the game thread.
+    /// </summary>
+    public ServerSaveData Snapshot() {
+        lock (Lock) {
+            var copy = new ServerSaveData {
+                GlobalSaveData = new Dictionary<ushort, byte[]>(GlobalSaveData)
+            };
+            foreach (var pair in PlayerSaveData) {
+                copy.PlayerSaveData[pair.Key] = new Dictionary<ushort, byte[]>(pair.Value);
+            }
+
+            return copy;
+        }
+    }
+
+    /// <summary>
     /// Get save data that contains global save data and player specific save data for the player with the given auth
     /// key. 
     /// </summary>
     /// <param name="authKey">The auth key that corresponds to the player for the player specific data.</param>
     /// <returns>A dictionary mapping save data indices to byte encoded values.</returns>
     public CurrentSave GetCurrentSaveData(string authKey) {
+        lock (Lock) {
+            return GetCurrentSaveDataLocked(authKey);
+        }
+    }
+
+    private CurrentSave GetCurrentSaveDataLocked(string authKey) {
         var currentSave = new CurrentSave();
         
         if (!PlayerSaveData.TryGetValue(authKey, out var playerSaveData)) {

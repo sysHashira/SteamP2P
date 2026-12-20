@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 namespace Hkmp.Networking.Packet.Update;
 
 /// <summary>
@@ -98,4 +99,10 @@ internal enum ClientUpdatePacketId {
     /// Value in the save file has updated.
     /// </summary>
     SaveUpdate = 18,
+
+    /// <summary>
+    /// Fork: skin file transfer (announcements, requests and blocks of skin files). Only sent to clients that
+    /// signalled support with <see cref="Hkmp.Networking.Packet.Data.PlayerSettingUpdateType.SkinTransfer"/>.
+    /// </summary>
+    SkinTransfer = 19,
 }

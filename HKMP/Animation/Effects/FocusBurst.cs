@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using Hkmp.Game.Client.Skin;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
 using Modding;
@@ -36,6 +38,7 @@ internal class FocusBurst : DamageAnimationEffect {
             burstAnimationObject,
             playerObject.transform
         );
+        EffectSkinner.Apply(playerObject, burstAnimation);
         burstAnimation.SetActive(true);
 
         // Destroy after some time
@@ -73,6 +76,7 @@ internal class FocusBurst : DamageAnimationEffect {
             playerEffects.transform.position,
             Quaternion.identity
         );
+        EffectSkinner.Apply(playerObject, cloud);
         cloud.SetActive(true);
         cloud.layer = 17;
 

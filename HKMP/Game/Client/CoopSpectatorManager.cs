@@ -22,6 +22,9 @@ namespace Hkmp.Game.Client;
 /// follows a teammate. When all bosses in the scene are dead, the spectator is revived with half health. When no
 /// teammate is left standing, the postponed death happens for real (shade, bench respawn).
 ///
+/// In the Colosseum of Fools trials there is no boss between waves, so there the condition is "trial still running"
+/// instead: the spectator is revived when the trial is detected as finished (see the Colosseum region).
+///
 /// The "down" state of other players is derived from the existing PlayerDeath packet (which also hides their
 /// avatar) and is cleared when they leave the scene or when the boss dies, so no new network packet is needed.
 /// </summary>
@@ -119,6 +122,7 @@ internal class CoopSpectatorManager {
         _downedPlayers.Clear();
         _isBossCache.Clear();
         _diedHealthManagers.Clear();
+        ResetColosseumState();
     }
 
     /// <summary>
@@ -148,6 +152,7 @@ internal class CoopSpectatorManager {
         _isBossCache.Clear();
         _diedHealthManagers.Clear();
         _firstSeenHp.Clear();
+        ResetColosseumState();
     }
 
     /// <summary>
@@ -215,6 +220,8 @@ internal class CoopSpectatorManager {
     /// Whether the given health manager belongs to a boss: a registered boss entity, a boss that unlocks a Hall of
     /// Gods statue, a boss in a Godhome boss scene, or an enemy with a lot of HP.
     /// </summary>
+    public bool IsBossEnemy(HealthManager healthManager) => healthManager != null && IsBoss(healthManager, out _);
+
     private bool IsBoss(HealthManager healthManager, out string reason) {
         reason = null;
         if (_isBossCache.TryGetValue(healthManager, out var cached) && cached) {
@@ -369,14 +376,26 @@ internal class CoopSpectatorManager {
             return false;
         }
 
-        var currentMapZone = global::GameManager.instance.GetCurrentMapZone();
-        if (currentMapZone == "DREAM_WORLD" || currentMapZone == "GODS_GLORY") {
-            // Dream deaths do not cost anything, keep the normal behaviour
-            Logger.Info($"  Not spectating in map zone {currentMapZone}");
-            return false;
-        }
+        // Dream boss fights (Failed Champion, Soul Tyrant, ...) and Godhome fights also spectate while a teammate is
+        // still fighting: a normal death there wakes the player up and throws them out of the fight. If nobody is
+        // left standing, the normal (dream) death happens
+        var mapZone = global::GameManager.instance.GetCurrentMapZone();
+        Logger.Info($"  Map zone: {mapZone}");
 
         var standing = GetStandingRemotePlayer(null, out var standingId);
+
+        // Colosseum of Fools trials: there is no boss between waves, so the condition is "trial still running"
+        if (IsInColosseumTrial()) {
+            UpdateColosseumState();
+            Logger.Info(
+                $"  Colosseum trial {_colosseumScene}: standing teammate: " +
+                $"{(standing != null ? standingId.ToString() : "none")}, trial finished: {_colosseumFinished}, " +
+                $"FSM states: {DescribeColosseumStates()}"
+            );
+
+            return standing != null && !_colosseumFinished;
+        }
+
         var boss = FindAliveBoss(out var reason);
         Logger.Info(
             $"  Standing teammate: {(standing != null ? standingId.ToString() : "none")}, " +
@@ -412,10 +431,21 @@ internal class CoopSpectatorManager {
         // Let the other players know we went down, this plays the death animation and hides our avatar
         _netClient.UpdateManager.SetDeath();
 
-        Logger.Info($"Local player went down in a boss fight, spectating player {id}");
-        UiManager.InternalChatBox.AddMessage(
-            $"Ты пал. Наблюдаешь за {GetUsername(id)}, пока бой не закончится"
-        );
+        _spectatingInColosseum = IsInColosseumTrial();
+        _colosseumQuietSince = Time.unscaledTime;
+        _colosseumNoFsmLogged = false;
+
+        if (_spectatingInColosseum) {
+            Logger.Info($"Local player went down in Colosseum trial {_colosseumScene}, spectating player {id}");
+            UiManager.InternalChatBox.AddMessage(
+                $"Ты пал. Наблюдаешь за {GetUsername(id)}, пока испытание не закончится"
+            );
+        } else {
+            Logger.Info($"Local player went down in a boss fight, spectating player {id}");
+            UiManager.InternalChatBox.AddMessage(
+                $"Ты пал. Наблюдаешь за {GetUsername(id)}, пока бой не закончится"
+            );
+        }
 
         if (target != null) {
             hero.transform.position = target.transform.position;
@@ -427,9 +457,14 @@ internal class CoopSpectatorManager {
             RecordFirstSeenHp();
         }
 
+        var inColosseumTrial = IsInColosseumTrial();
+        if (inColosseumTrial && _netClient.IsConnected) {
+            UpdateColosseumState();
+        }
+
         if (IsLocalSpectating) {
             UpdateSpectating();
-        } else if (_downedPlayers.Count > 0 && !IsBossAlive()) {
+        } else if (_downedPlayers.Count > 0 && (inColosseumTrial ? _colosseumFinished : !IsBossAlive())) {
             ReviveDownedRemotePlayers();
         }
     }
@@ -440,12 +475,28 @@ internal class CoopSpectatorManager {
             return;
         }
 
-        if (!IsBossAlive()) {
+        if (_spectatingInColosseum) {
+            if (IsColosseumSpectateOver()) {
+                Revive(hero);
+                return;
+            }
+        } else if (!IsBossAlive()) {
             Revive(hero);
             return;
         }
 
         var target = GetStandingRemotePlayer(_spectatedId, out var id);
+        if (target == null && _spectatingInColosseum && !AnyRemotePlayerDownedInScene()) {
+            // Nobody fell, the teammate is just gone: the arena is locked during a trial, so they either walked out
+            // after winning it or disconnected. Either way, give the local player their knight back
+            Logger.Info(
+                "Colosseum: no teammate standing, but none of them fell (left the arena or disconnected), " +
+                "reviving local player"
+            );
+            Revive(hero);
+            return;
+        }
+
         if (target == null) {
             Logger.Info("No player left standing, local player dies");
             UiManager.InternalChatBox.AddMessage("Все пали");
@@ -479,6 +530,7 @@ internal class CoopSpectatorManager {
 
     private void RestoreHero(HeroController hero) {
         IsLocalSpectating = false;
+        _spectatingInColosseum = false;
         _spectatedId = null;
 
         hero.gameObject.layer = _originalLayer;
@@ -494,6 +546,8 @@ internal class CoopSpectatorManager {
     }
 
     private void Revive(HeroController hero) {
+        var colosseum = _spectatingInColosseum;
+        _spectatingInColosseum = false;
         RestoreHero(hero);
         ReviveDownedRemotePlayers();
 
@@ -504,11 +558,17 @@ internal class CoopSpectatorManager {
         var health = Mathf.Max(1, (playerData.GetInt("maxHealth") + 1) / 2);
         hero.AddHealth(health - playerData.GetInt("health"));
 
-        Logger.Info("Boss defeated, local player revived");
-        UiManager.InternalChatBox.AddMessage("Босс повержен! Ты возрождён");
+        if (colosseum) {
+            Logger.Info($"Colosseum trial {_colosseumScene} over, local player revived with {health} health");
+            UiManager.InternalChatBox.AddMessage("Испытание пройдено! Ты возрождён");
+        } else {
+            Logger.Info("Boss defeated, local player revived");
+            UiManager.InternalChatBox.AddMessage("Босс повержен! Ты возрождён");
+        }
     }
 
     private void RealDeath() {
+        _spectatingInColosseum = false;
         var hero = HeroController.instance;
         if (hero == null) {
             IsLocalSpectating = false;
@@ -523,6 +583,351 @@ internal class CoopSpectatorManager {
         hero.RegainControl();
         hero.StartCoroutine((IEnumerator) DieMethod.Invoke(hero, null));
     }
+
+    #region Colosseum of Fools
+
+    /// <summary>
+    /// The Colosseum trial scenes, mapped to the PlayerData bool that the game sets when the trial is completed.
+    /// </summary>
+    private static readonly Dictionary<string, string> ColosseumTrialScenes = new() {
+        { "Room_Colosseum_Bronze", "colosseumBronzeCompleted" },
+        { "Room_Colosseum_Silver", "colosseumSilverCompleted" },
+        { "Room_Colosseum_Gold", "colosseumGoldCompleted" }
+    };
+
+    /// <summary>
+    /// Names of the FSMs of the Colosseum manager that are watched. "Battle Control" runs the waves and sends
+    /// WAVES COMPLETED from its "Final Reset" state, "Manager" then plays the reward sequence and "Geo Pool" throws
+    /// the geo, sets the completion bool and opens the gates. (State names read from the scene data.)
+    /// </summary>
+    private static readonly HashSet<string> ColosseumFsmNames = new() { "Battle Control", "Manager", "Geo Pool" };
+
+    /// <summary>
+    /// States of the watched FSMs that are only reached after the last wave was beaten.
+    /// </summary>
+    private static readonly HashSet<string> ColosseumFinishStates = new() {
+        // Battle Control
+        "Final Reset",
+        // Manager
+        "Reward Antic", "Reward Cheer", "Give Geo",
+        // Geo Pool
+        "Give", "Achieve Check", "Bronze", "Silver", "Gold", "Give Shiny?", "Geo Given Pause", "Open Gates"
+    };
+
+    /// <summary>
+    /// Fallback if no Colosseum FSM can be found: seconds without any living enemy after which the trial is
+    /// considered finished. Pauses between waves are much shorter than this.
+    /// </summary>
+    private const float ColosseumQuietTimeout = 30f;
+
+    private static readonly FieldInfo EntitiesField =
+        typeof(EntityManager).GetField("_entities", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static readonly FieldInfo EntityFsmsField =
+        typeof(Entity.Entity).GetField("_fsms", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static readonly FieldInfo EntitySnapshotsField =
+        typeof(Entity.Entity).GetField("_fsmSnapshots", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// A watched Colosseum FSM and how to read its current state.
+    /// </summary>
+    private class ColosseumFsmSource {
+        public string Key;
+        public string FsmName;
+        public Func<string> GetState;
+    }
+
+    /// <summary>
+    /// The trial scene the Colosseum state belongs to, or null.
+    /// </summary>
+    private string _colosseumScene;
+
+    /// <summary>
+    /// Whether the current trial was detected as finished (latched until the scene changes).
+    /// </summary>
+    private bool _colosseumFinished;
+
+    /// <summary>
+    /// Whether the local player is spectating in a Colosseum trial (instead of a boss fight).
+    /// </summary>
+    private bool _spectatingInColosseum;
+
+    /// <summary>
+    /// The value of the completion bool of the trial when the scene was entered.
+    /// </summary>
+    private bool? _colosseumCompletedAtStart;
+
+    /// <summary>
+    /// Whether Battle Control was seen running a wave.
+    /// </summary>
+    private bool _colosseumSawWave;
+
+    private float _colosseumQuietSince;
+    private float _nextColosseumFsmRefresh;
+    private float _nextColosseumEnemyScan;
+    private bool _colosseumEnemyAliveCached;
+    private bool _colosseumNoFsmLogged;
+    private bool _colosseumReflectionErrorLogged;
+
+    private readonly List<ColosseumFsmSource> _colosseumFsms = new();
+    private readonly Dictionary<string, string> _colosseumLastStates = new();
+
+    private void ResetColosseumState() {
+        _colosseumScene = null;
+        _colosseumFinished = false;
+        _colosseumCompletedAtStart = null;
+        _colosseumSawWave = false;
+        _nextColosseumFsmRefresh = 0f;
+        _nextColosseumEnemyScan = 0f;
+        _colosseumFsms.Clear();
+        _colosseumLastStates.Clear();
+    }
+
+    /// <summary>
+    /// Whether the local player is in one of the Colosseum trial arenas.
+    /// </summary>
+    private bool IsInColosseumTrial() {
+        var sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+        if (sceneName == null || !ColosseumTrialScenes.ContainsKey(sceneName)) {
+            return false;
+        }
+
+        if (_colosseumScene != sceneName) {
+            ResetColosseumState();
+            _colosseumScene = sceneName;
+        }
+
+        return true;
+    }
+
+    private void MarkColosseumFinished(string reason) {
+        if (_colosseumFinished) {
+            return;
+        }
+
+        _colosseumFinished = true;
+        Logger.Info($"Colosseum trial {_colosseumScene} detected as finished: {reason}");
+    }
+
+    /// <summary>
+    /// Track the states of the Colosseum FSMs and the completion bool to detect the end of the trial. Every state
+    /// change is logged, so the detection can be tuned from the mod log.
+    /// </summary>
+    private void UpdateColosseumState() {
+        if (_colosseumScene == null || !ColosseumTrialScenes.TryGetValue(_colosseumScene, out var completedBool)) {
+            return;
+        }
+
+        var playerData = PlayerData.instance;
+        if (playerData != null) {
+            var completed = playerData.GetBool(completedBool);
+            if (_colosseumCompletedAtStart == null) {
+                _colosseumCompletedAtStart = completed;
+                Logger.Info($"Colosseum trial {_colosseumScene} entered, {completedBool}={completed}");
+            } else if (_colosseumCompletedAtStart == false && completed) {
+                MarkColosseumFinished($"{completedBool} became true");
+            }
+        }
+
+        RefreshColosseumFsms();
+
+        foreach (var source in _colosseumFsms) {
+            string state;
+            try {
+                state = source.GetState();
+            } catch (Exception) {
+                // Destroyed FSM, the list is refreshed soon
+                continue;
+            }
+
+            if (string.IsNullOrEmpty(state)) {
+                continue;
+            }
+
+            _colosseumLastStates.TryGetValue(source.Key, out var lastState);
+            if (lastState == state) {
+                continue;
+            }
+
+            _colosseumLastStates[source.Key] = state;
+            Logger.Info($"Colosseum FSM '{source.Key}' state: {lastState ?? "<none>"} -> {state}");
+
+            if (ColosseumFinishStates.Contains(state)) {
+                MarkColosseumFinished($"FSM '{source.Key}' entered state '{state}'");
+            } else if (source.FsmName == "Battle Control") {
+                if (state.StartsWith("Wave")) {
+                    _colosseumSawWave = true;
+                } else if (state == "Idle" && _colosseumSawWave) {
+                    MarkColosseumFinished("Battle Control returned to Idle after the waves");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Collect the Colosseum FSMs in the scene. FSMs of registered entities are read from the entity's FSM snapshot,
+    /// which holds the state of the scene host's FSM on every client (the local client copies are disabled). Other
+    /// FSMs with a matching name run locally and are read directly.
+    /// </summary>
+    private void RefreshColosseumFsms() {
+        if (Time.unscaledTime < _nextColosseumFsmRefresh) {
+            return;
+        }
+
+        _nextColosseumFsmRefresh = Time.unscaledTime + 1f;
+        _colosseumFsms.Clear();
+
+        var entityFsms = new HashSet<PlayMakerFSM>();
+        try {
+            if (EntitiesField?.GetValue(_entityManager) is Dictionary<ushort, Entity.Entity> entities &&
+                EntityFsmsField != null && EntitySnapshotsField != null) {
+                foreach (var entity in entities.Values) {
+                    var fsms = EntityFsmsField.GetValue(entity) as HostClientPair<List<PlayMakerFSM>>;
+                    var snapshots = EntitySnapshotsField.GetValue(entity) as List<FsmSnapshot>;
+                    if (fsms?.Host == null || snapshots == null) {
+                        continue;
+                    }
+
+                    foreach (var fsm in fsms.Host) {
+                        entityFsms.Add(fsm);
+                    }
+
+                    if (fsms.Client != null) {
+                        foreach (var fsm in fsms.Client) {
+                            entityFsms.Add(fsm);
+                        }
+                    }
+
+                    for (var i = 0; i < fsms.Host.Count && i < snapshots.Count; i++) {
+                        var fsm = fsms.Host[i];
+                        if (fsm == null || !ColosseumFsmNames.Contains(fsm.FsmName)) {
+                            continue;
+                        }
+
+                        var snapshot = snapshots[i];
+                        _colosseumFsms.Add(new ColosseumFsmSource {
+                            Key = $"{fsm.FsmName}@{entity.Type}#{entity.Id}",
+                            FsmName = fsm.FsmName,
+                            GetState = () => snapshot.CurrentState
+                        });
+                    }
+                }
+            } else if (!_colosseumReflectionErrorLogged) {
+                _colosseumReflectionErrorLogged = true;
+                Logger.Warn("Colosseum: could not access entity FSM snapshots, only local FSMs are watched");
+            }
+        } catch (Exception e) {
+            if (!_colosseumReflectionErrorLogged) {
+                _colosseumReflectionErrorLogged = true;
+                Logger.Warn($"Colosseum: reading entity FSM snapshots failed: {e.GetType().Name}: {e.Message}");
+            }
+        }
+
+        foreach (var fsm in Object.FindObjectsOfType<PlayMakerFSM>()) {
+            if (fsm == null || !fsm.enabled || !ColosseumFsmNames.Contains(fsm.FsmName) ||
+                entityFsms.Contains(fsm)) {
+                continue;
+            }
+
+            var localFsm = fsm;
+            _colosseumFsms.Add(new ColosseumFsmSource {
+                Key = $"{fsm.FsmName}@{fsm.gameObject.name}",
+                FsmName = fsm.FsmName,
+                GetState = () => localFsm != null ? localFsm.ActiveStateName : null
+            });
+        }
+    }
+
+    /// <summary>
+    /// Whether the local spectating in a Colosseum trial should end with a revive.
+    /// </summary>
+    private bool IsColosseumSpectateOver() {
+        if (!IsInColosseumTrial()) {
+            Logger.Info("Colosseum: local spectator is no longer in a trial scene, reviving");
+            return true;
+        }
+
+        if (_colosseumFinished) {
+            return true;
+        }
+
+        if (_colosseumFsms.Count > 0) {
+            return false;
+        }
+
+        // Fallback without any FSM: the trial is over once no enemy was alive for a long time
+        if (!_colosseumNoFsmLogged) {
+            _colosseumNoFsmLogged = true;
+            Logger.Warn(
+                $"Colosseum: no colosseum FSM found, the trial counts as finished after {ColosseumQuietTimeout} s " +
+                "without enemies"
+            );
+        }
+
+        if (IsAnyEnemyAlive()) {
+            _colosseumQuietSince = Time.unscaledTime;
+        } else if (Time.unscaledTime - _colosseumQuietSince > ColosseumQuietTimeout) {
+            MarkColosseumFinished($"no enemy alive for {ColosseumQuietTimeout} s");
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool IsAnyEnemyAlive() {
+        if (Time.unscaledTime < _nextColosseumEnemyScan) {
+            return _colosseumEnemyAliveCached;
+        }
+
+        _nextColosseumEnemyScan = Time.unscaledTime + 0.5f;
+        _colosseumEnemyAliveCached = false;
+        foreach (var healthManager in Object.FindObjectsOfType<HealthManager>()) {
+            if (!healthManager.isDead && !_diedHealthManagers.Contains(healthManager) &&
+                healthManager.gameObject.activeInHierarchy) {
+                _colosseumEnemyAliveCached = true;
+                break;
+            }
+        }
+
+        return _colosseumEnemyAliveCached;
+    }
+
+    private string DescribeColosseumStates() {
+        RefreshColosseumFsms();
+        if (_colosseumFsms.Count == 0) {
+            return "none found";
+        }
+
+        var parts = new List<string>();
+        foreach (var source in _colosseumFsms) {
+            string state;
+            try {
+                state = source.GetState();
+            } catch (Exception) {
+                state = "<destroyed>";
+            }
+
+            parts.Add($"{source.Key}={state}");
+        }
+
+        return string.Join(", ", parts.ToArray());
+    }
+
+    /// <summary>
+    /// Whether any remote player in the local scene is down.
+    /// </summary>
+    private bool AnyRemotePlayerDownedInScene() {
+        foreach (var playerData in _playerManager.GetPlayersInLocalScene()) {
+            if (_downedPlayers.Contains(playerData.Id)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    #endregion
 
     private string GetUsername(ushort id) {
         foreach (var playerData in _playerManager.GetPlayersInLocalScene()) {
