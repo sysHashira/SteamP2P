@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -414,9 +415,20 @@ internal class SaveManager {
             Logger.Debug($"Sending \"{name}\" as save update");
         }
 
+        // Encoding can fail for values that are not supported by the save data encoding (e.g. a string that is not
+        // in the known string list). In that case we skip this single update instead of aborting the entire update
+        // loop that called this method
+        byte[] encodedValue;
+        try {
+            encodedValue = toUseEncodeFunc.Invoke();
+        } catch (Exception e) {
+            Logger.Warn($"Could not encode save update for \"{name}\", not sending: {e.Message}");
+            return;
+        }
+
         _netClient.UpdateManager.SetSaveUpdate(
             index,
-            toUseEncodeFunc.Invoke()
+            encodedValue
         );
     }
 
@@ -825,7 +837,13 @@ internal class SaveManager {
                 activated = value
             });
 
-            _saveChanges.ApplyPersistentValueSaveChange(itemData);
+            // The save data itself has already been stored above, so a failure to apply the visual change to the
+            // current scene should not abort the handling of this save update
+            try {
+                _saveChanges.ApplyPersistentValueSaveChange(itemData);
+            } catch (Exception e) {
+                Logger.Warn($"Could not apply persistent value change for {itemData} in current scene:\n{e}");
+            }
         } else if (SaveDataMapping.PersistentIntIndices.TryGetValue(index, out itemData)) {
             if (CheckPlayerSpecificHosting(SaveDataMapping.PersistentIntVarProperties, itemData)) {
                 return;
@@ -855,7 +873,13 @@ internal class SaveManager {
                 value = value
             });
             
-            _saveChanges.ApplyPersistentValueSaveChange(itemData);
+            // The save data itself has already been stored above, so a failure to apply the visual change to the
+            // current scene should not abort the handling of this save update
+            try {
+                _saveChanges.ApplyPersistentValueSaveChange(itemData);
+            } catch (Exception e) {
+                Logger.Warn($"Could not apply persistent value change for {itemData} in current scene:\n{e}");
+            }
         }
 
         // Do the checks for whether the player is hosting and the received save data is player specific and should

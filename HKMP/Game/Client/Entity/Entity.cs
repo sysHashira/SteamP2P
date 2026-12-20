@@ -703,9 +703,15 @@ internal class Entity {
             if (fsm.ActiveStateName != lastStateName) {
                 snapshot.CurrentState = fsm.ActiveStateName;
 
-                data.Types.Add(EntityHostFsmData.Type.State);
-                data.CurrentState = (byte) Array.IndexOf(fsm.FsmStates, fsm.Fsm.ActiveState);
-                
+                // The active state is null (and the active state name empty) when the FSM is not running, e.g. it
+                // finished, was stopped or has not started yet. In that case there is no valid state index to send,
+                // so we skip the state data. Previously the -1 from IndexOf was cast to byte and sent as 255.
+                var stateIndex = Array.IndexOf(fsm.FsmStates, fsm.Fsm.ActiveState);
+                if (stateIndex >= 0 && stateIndex < byte.MaxValue) {
+                    data.Types.Add(EntityHostFsmData.Type.State);
+                    data.CurrentState = (byte) stateIndex;
+                }
+
                 Logger.Debug($"Entity ({Id}, {Type}) host changed states: {lastStateName}, {fsm.ActiveStateName}");
             }
 
@@ -1280,7 +1286,9 @@ internal class Entity {
             Logger.Debug($"Entity '{Object.Client.name}' received active: {active}");
             Object.Client.SetActive(active);
         } else {
-            Logger.Warn($"Entity ({Id}, {Type}) could not update active, because client object is null");
+            // This happens when the client object was already destroyed (e.g. the enemy died and was cleaned up) and a
+            // late active update for it arrives, which is harmless
+            Logger.Debug($"Entity ({Id}, {Type}) could not update active, because client object is null");
         }
     }
 
@@ -1355,7 +1363,12 @@ internal class Entity {
             if (data.Types.Contains(EntityHostFsmData.Type.State)) {
                 var states = hostFsm.FsmStates;
                 if (states.Length <= data.CurrentState) {
-                    Logger.Warn($"Tried to update host FSM state for unknown state index: {data.CurrentState}");
+                    // Older clients send 255 when the FSM has no active state, which is not an error
+                    if (data.CurrentState == byte.MaxValue) {
+                        Logger.Debug($"Received host FSM state without active state for entity ({Id}, {Type})");
+                    } else {
+                        Logger.Warn($"Tried to update host FSM state for unknown state index: {data.CurrentState}");
+                    }
                 } else {
                     var stateName = states[data.CurrentState].Name;
                     

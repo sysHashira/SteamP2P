@@ -1,3 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using System.Collections.Generic;
 using System.Linq;
 using Hkmp.Util;
 using HutongGames.PlayMaker.Actions;
@@ -438,7 +440,7 @@ internal class SaveChanges {
 
             fsm.RemoveFirstAction<SetBoolValue>("Open Gates");
 
-            fsm.SetState("Box Disappear Anim");
+            SetStateSafe(fsm, "Box Disappear Anim");
             return;
         }
         
@@ -450,7 +452,7 @@ internal class SaveChanges {
 
             var fsm = go.LocateMyFSM("collapse tute");
             fsm.RemoveFirstAction<SendMessage>("Force Hard Landing");
-            fsm.SetState("Crumble");
+            SetStateSafe(fsm, "Crumble");
             return;
         }
 
@@ -465,7 +467,7 @@ internal class SaveChanges {
                 return;
             }
 
-            fsm.SetState("Split");
+            SetStateSafe(fsm, "Split");
             return;
         }
 
@@ -480,7 +482,7 @@ internal class SaveChanges {
                 return;
             }
 
-            fsm.SetState("Audio");
+            SetStateSafe(fsm, "Audio");
         }
 
         if (itemKey.Id == "Bone Gate" && itemKey.SceneName == currentScene) {
@@ -494,7 +496,44 @@ internal class SaveChanges {
                 return;
             }
 
-            fsm.SetState("Open Audio");
+            SetStateSafe(fsm, "Open Audio");
+        }
+    }
+
+    /// <summary>
+    /// Set the state of the given FSM while being robust against actions in the target state that cannot run in the
+    /// current context. Audio actions whose target game object variable has not been initialized (e.g. because the
+    /// FSM never ran the state that assigns it) are temporarily disabled, and any remaining exception is caught and
+    /// logged, so that a failing cosmetic action does not abort the handling of the save update.
+    /// </summary>
+    /// <param name="fsm">The FSM to set the state for.</param>
+    /// <param name="stateName">The name of the state to set.</param>
+    private static void SetStateSafe(PlayMakerFSM fsm, string stateName) {
+        var disabledActions = new List<HutongGames.PlayMaker.FsmStateAction>();
+
+        var state = fsm.Fsm?.GetState(stateName);
+        if (state != null) {
+            foreach (var action in state.Actions) {
+                if (!action.Enabled) {
+                    continue;
+                }
+
+                if (action is AudioPlayRandom audioPlayRandom &&
+                    (audioPlayRandom.gameObject == null || audioPlayRandom.gameObject.Value == null)) {
+                    action.Enabled = false;
+                    disabledActions.Add(action);
+                }
+            }
+        }
+
+        try {
+            fsm.SetState(stateName);
+        } catch (System.Exception e) {
+            Logger.Warn($"Could not fully apply FSM state '{stateName}' for '{fsm.gameObject.name}': {e.GetType().Name}: {e.Message}");
+        } finally {
+            foreach (var action in disabledActions) {
+                action.Enabled = true;
+            }
         }
     }
 

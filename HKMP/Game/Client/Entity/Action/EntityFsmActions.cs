@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -888,6 +889,10 @@ internal static class EntityFsmActions {
         var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
 
         if (data == null) {
+            if (gameObject == null) {
+                return;
+            }
+
             scale = action.vector.IsNone ? gameObject.transform.localScale : action.vector.Value;
 
             if (!action.x.IsNone) {
@@ -907,6 +912,11 @@ internal static class EntityFsmActions {
                 data.Packet.ReadFloat(),
                 data.Packet.ReadFloat()
             );
+        }
+
+        // The target object can already be destroyed, e.g. when the entity died before this update arrived
+        if (gameObject == null) {
+            return;
         }
 
         gameObject.transform.localScale = scale;
@@ -933,7 +943,17 @@ internal static class EntityFsmActions {
     }
 
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, SetFsmBool action) {
-        var setValue = data.Packet.ReadBool();
+        // Data is null when this is called for initializing a client entity, in which case we use the action's value
+        bool setValue;
+        if (data == null) {
+            if (action.setValue == null) {
+                return;
+            }
+
+            setValue = action.setValue.Value;
+        } else {
+            setValue = data.Packet.ReadBool();
+        }
 
         var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
         if (gameObject == null) {
@@ -974,7 +994,17 @@ internal static class EntityFsmActions {
     }
 
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, SetFsmInt action) {
-        var setValue = data.Packet.ReadInt();
+        // Data is null when this is called for initializing a client entity, in which case we use the action's value
+        int setValue;
+        if (data == null) {
+            if (action.setValue == null) {
+                return;
+            }
+
+            setValue = action.setValue.Value;
+        } else {
+            setValue = data.Packet.ReadInt();
+        }
 
         var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
         if (gameObject == null) {
@@ -1481,10 +1511,13 @@ internal static class EntityFsmActions {
     }
     
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, SetVelocity2d action) {
-        var vector = new Vector2(
-            data.Packet.ReadFloat(), 
-            data.Packet.ReadFloat()
-        );
+        Vector2? networkVector = null;
+        if (data != null) {
+            networkVector = new Vector2(
+                data.Packet.ReadFloat(), 
+                data.Packet.ReadFloat()
+            );
+        }
 
         var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
         if (gameObject == null) {
@@ -1494,6 +1527,19 @@ internal static class EntityFsmActions {
         var rigidbody = gameObject.GetComponent<Rigidbody2D>();
         if (rigidbody == null) {
             return;
+        }
+
+        // Data is null when this is called for initializing a client entity, in which case we compute the vector
+        // from the action in the same way the action itself would
+        var vector = networkVector ?? (action.vector.IsNone ? rigidbody.velocity : action.vector.Value);
+        if (networkVector == null) {
+            if (!action.x.IsNone) {
+                vector.x = action.x.Value;
+            }
+
+            if (!action.y.IsNone) {
+                vector.y = action.y.Value;
+            }
         }
 
         rigidbody.velocity = vector;
@@ -2580,8 +2626,22 @@ internal static class EntityFsmActions {
         }
 
         var audioPlayerPrefab = action.audioPlayer.Value;
+        if (audioPlayerPrefab == null) {
+            return;
+        }
+
+        // The spawn point variable can be unassigned on the client FSM (e.g. it is assigned in a state that only ran
+        // on the host or the object has been recycled), so fall back to the FSM owner for the position
+        var spawnPoint = action.spawnPoint.Value;
+        if (spawnPoint == null) {
+            spawnPoint = action.Fsm?.GameObject;
+            if (spawnPoint == null) {
+                return;
+            }
+        }
+
         var audioPlayer = audioPlayerPrefab.Spawn(
-            action.spawnPoint.Value.transform.position, Quaternion.Euler(Vector3.up)
+            spawnPoint.transform.position, Quaternion.Euler(Vector3.up)
         );
 
         var audioSource = audioPlayer.GetComponent<AudioSource>();

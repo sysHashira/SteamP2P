@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -35,7 +36,10 @@ internal static class EntityInitializer {
     private static readonly Type[] ToRemoveTypes = {
         typeof(Walker),
         typeof(Rigidbody2D),
-        typeof(BigCentipede)
+        typeof(BigCentipede),
+        // Crawler caches the Rigidbody2D in Awake and uses it in Start and in a recoil callback, which throws once
+        // the Rigidbody2D above has been removed. The client object is driven by the network, so it is not needed.
+        typeof(Crawler)
     };
 
     /// <summary>
