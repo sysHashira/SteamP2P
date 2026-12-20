@@ -39,7 +39,7 @@ if ($remoteUrl -match 'github\.com[/:]([^/]+)/([^/.]+)') {
     try {
         $published = Invoke-RestMethod -Uri $raw -UseBasicParsing
         if ($published.build -ge $build) {
-            throw "Published build $($published.build) is not older than local build $build: bump ForkBuild in HKMP/Version.cs"
+            throw "Published build $($published.build) is not older than local build ${build}: bump ForkBuild in HKMP/Version.cs"
         }
     } catch [System.Net.WebException] {
         Write-Host "No published update yet ($($_.Exception.Message))"
@@ -66,6 +66,9 @@ $email = git -C $root config user.email
 git -C $work init -q -b $Branch
 git -C $work config user.name $name
 git -C $work config user.email $email
+# Use the same credential helper as the source repository (it may be set only there)
+$helper = git -C $root config credential.helper
+if ($helper) { git -C $work config credential.helper $helper }
 git -C $work add -A
 git -C $work commit -q -m "HKMP $version"
 git -C $work remote add origin $remoteUrl
