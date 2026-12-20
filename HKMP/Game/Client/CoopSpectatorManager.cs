@@ -138,6 +138,15 @@ internal class CoopSpectatorManager {
     public void OnRemotePlayerDeath(ushort id) {
         _downedPlayers.Add(id);
         Logger.Info($"Player {id} went down");
+
+        // In a running Colosseum trial, remember the wave so the avatar comes back with the player (wave revive)
+        if (IsInColosseumTrial() && !_colosseumFinished && GetColosseumReviveWaves() > 0) {
+            _remoteDownWaveCounts[id] = _colosseumWavesStarted;
+            Logger.Info(
+                $"  Colosseum trial {_colosseumScene}: went down at wave {_colosseumLastWaveNumber}, " +
+                $"comes back after {GetColosseumReviveWaves()} waves"
+            );
+        }
     }
 
     /// <summary>
@@ -145,6 +154,7 @@ internal class CoopSpectatorManager {
     /// </summary>
     public void OnRemotePlayerLeftScene(ushort id) {
         _downedPlayers.Remove(id);
+        _remoteDownWaveCounts.Remove(id);
     }
 
     private void OnSceneChanged(UnityEngine.SceneManagement.Scene oldScene, UnityEngine.SceneManagement.Scene newScene) {
@@ -440,6 +450,7 @@ internal class CoopSpectatorManager {
             UiManager.InternalChatBox.AddMessage(
                 $"Ты пал. Наблюдаешь за {GetUsername(id)}, пока испытание не закончится"
             );
+            OnLocalDownInColosseum();
         } else {
             Logger.Info($"Local player went down in a boss fight, spectating player {id}");
             UiManager.InternalChatBox.AddMessage(
@@ -460,6 +471,7 @@ internal class CoopSpectatorManager {
         var inColosseumTrial = IsInColosseumTrial();
         if (inColosseumTrial && _netClient.IsConnected) {
             UpdateColosseumState();
+            UpdateRemoteWaveRevives();
         }
 
         if (IsLocalSpectating) {
@@ -504,6 +516,12 @@ internal class CoopSpectatorManager {
             return;
         }
 
+        if (_spectatingInColosseum && IsLocalWaveReviveDue()) {
+            // Enough waves were started since the local player went down and a teammate is still standing
+            WaveRevive(hero, target);
+            return;
+        }
+
         if (_spectatedId != id) {
             _spectatedId = id;
             UiManager.InternalChatBox.AddMessage($"Наблюдаешь за {GetUsername(id)}");
@@ -526,12 +544,15 @@ internal class CoopSpectatorManager {
         }
 
         _downedPlayers.Clear();
+        _remoteDownWaveCounts.Clear();
     }
 
     private void RestoreHero(HeroController hero) {
         IsLocalSpectating = false;
         _spectatingInColosseum = false;
         _spectatedId = null;
+        _localDownWaveCount = -1;
+        _localReviveAnnounced = -1;
 
         hero.gameObject.layer = _originalLayer;
         hero.GetComponent<MeshRenderer>().enabled = true;
@@ -678,6 +699,11 @@ internal class CoopSpectatorManager {
         _colosseumFinished = false;
         _colosseumCompletedAtStart = null;
         _colosseumSawWave = false;
+        _colosseumWavesStarted = 0;
+        _colosseumLastWaveNumber = 0;
+        _localDownWaveCount = -1;
+        _localReviveAnnounced = -1;
+        _remoteDownWaveCounts.Clear();
         _nextColosseumFsmRefresh = 0f;
         _nextColosseumEnemyScan = 0f;
         _colosseumFsms.Clear();
@@ -758,6 +784,7 @@ internal class CoopSpectatorManager {
             } else if (source.FsmName == "Battle Control") {
                 if (state.StartsWith("Wave")) {
                     _colosseumSawWave = true;
+                    OnColosseumWaveState(state);
                 } else if (state == "Idle" && _colosseumSawWave) {
                     MarkColosseumFinished("Battle Control returned to Idle after the waves");
                 }
@@ -925,6 +952,213 @@ internal class CoopSpectatorManager {
         }
 
         return false;
+    }
+
+    #endregion
+
+    #region Colosseum wave revive
+
+    /// <summary>
+    /// Number of waves, counted from the wave in which a player went down, after which that player comes back into
+    /// the trial: Trial of the Warrior 2, Trial of the Conqueror 5, Trial of the Fool 7.
+    /// </summary>
+    private static readonly Dictionary<string, int> ColosseumReviveWaves = new() {
+        { "Room_Colosseum_Bronze", 2 },
+        { "Room_Colosseum_Silver", 5 },
+        { "Room_Colosseum_Gold", 7 }
+    };
+
+    /// <summary>
+    /// Seconds of invulnerability after a revive in the middle of a trial.
+    /// </summary>
+    private const float WaveReviveInvulnerability = 2f;
+
+    private static readonly MethodInfo InvulnerableMethod =
+        typeof(HeroController).GetMethod("Invulnerable", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// How many new waves ("Wave N" states of Battle Control with a higher N than before) were started in the
+    /// current trial. The FSM state comes from the scene host (entity FSM snapshot), so every client in the scene
+    /// counts the same waves.
+    /// </summary>
+    private int _colosseumWavesStarted;
+
+    /// <summary>
+    /// The number N of the last "Wave N" state seen.
+    /// </summary>
+    private int _colosseumLastWaveNumber;
+
+    /// <summary>
+    /// The value of <see cref="_colosseumWavesStarted"/> when the local player went down in a trial, or -1.
+    /// </summary>
+    private int _localDownWaveCount = -1;
+
+    /// <summary>
+    /// The number of remaining waves last announced in chat to the local spectator, or -1.
+    /// </summary>
+    private int _localReviveAnnounced = -1;
+
+    /// <summary>
+    /// The value of <see cref="_colosseumWavesStarted"/> when each remote player went down in the current trial.
+    /// </summary>
+    private readonly Dictionary<ushort, int> _remoteDownWaveCounts = new();
+
+    /// <summary>
+    /// Called when Battle Control enters a state starting with "Wave". Only "Wave N" with a number higher than the
+    /// last one counts as a new wave, so "Wave 24 Loop" and repeated snapshots are ignored, and a state that was
+    /// skipped by the network sync does not stop the counting.
+    /// </summary>
+    private void OnColosseumWaveState(string state) {
+        if (state.Length <= 5 || state[4] != ' ' ||
+            !int.TryParse(state.Substring(5), out var number) || number <= _colosseumLastWaveNumber) {
+            return;
+        }
+
+        _colosseumLastWaveNumber = number;
+        _colosseumWavesStarted++;
+        Logger.Info($"Colosseum trial {_colosseumScene}: wave {number} started ({_colosseumWavesStarted} so far)");
+    }
+
+    /// <summary>
+    /// Number of waves after which a player who went down in the current trial is revived, or 0 if unknown.
+    /// </summary>
+    private int GetColosseumReviveWaves() {
+        return _colosseumScene != null && ColosseumReviveWaves.TryGetValue(_colosseumScene, out var waves)
+            ? waves
+            : 0;
+    }
+
+    /// <summary>
+    /// Waves still to go until a player who went down at the given wave count is revived, or -1 if not applicable.
+    /// </summary>
+    private int GetRemainingReviveWaves(int downWaveCount) {
+        var reviveWaves = GetColosseumReviveWaves();
+        if (reviveWaves <= 0 || downWaveCount < 0 || _colosseumFinished) {
+            return -1;
+        }
+
+        return Mathf.Max(0, reviveWaves - (_colosseumWavesStarted - downWaveCount));
+    }
+
+    /// <summary>
+    /// Remember the wave at which the local player went down in a trial and tell them when they come back.
+    /// </summary>
+    private void OnLocalDownInColosseum() {
+        _localDownWaveCount = _colosseumWavesStarted;
+        _localReviveAnnounced = -1;
+        AnnounceLocalReviveWaves();
+    }
+
+    /// <summary>
+    /// Write "Возрождение через N волн" to chat when the number of remaining waves changed.
+    /// </summary>
+    private void AnnounceLocalReviveWaves() {
+        var remaining = GetRemainingReviveWaves(_localDownWaveCount);
+        if (remaining <= 0 || remaining == _localReviveAnnounced) {
+            return;
+        }
+
+        _localReviveAnnounced = remaining;
+        UiManager.InternalChatBox.AddMessage($"Возрождение через {remaining} {WavesWord(remaining)}");
+    }
+
+    /// <summary>
+    /// Whether the local spectator in a trial has waited enough waves to be revived.
+    /// </summary>
+    private bool IsLocalWaveReviveDue() {
+        AnnounceLocalReviveWaves();
+        return GetRemainingReviveWaves(_localDownWaveCount) == 0;
+    }
+
+    /// <summary>
+    /// Bring the local spectator back into the running trial at the position of the spectated teammate.
+    /// </summary>
+    private void WaveRevive(HeroController hero, GameObject target) {
+        var waves = _colosseumWavesStarted - _localDownWaveCount;
+        _spectatingInColosseum = false;
+        _localDownWaveCount = -1;
+        _localReviveAnnounced = -1;
+        RestoreHero(hero);
+
+        if (target != null) {
+            hero.transform.position = target.transform.position;
+        }
+
+        hero.AffectedByGravity(true);
+        hero.RegainControl();
+
+        var playerData = PlayerData.instance;
+        var health = Mathf.Max(1, (playerData.GetInt("maxHealth") + 1) / 2);
+        hero.AddHealth(health - playerData.GetInt("health"));
+
+        // A short invulnerability with the usual blinking, the arena is full of enemies
+        if (InvulnerableMethod != null) {
+            try {
+                hero.StartCoroutine((IEnumerator) InvulnerableMethod.Invoke(hero, new object[] { WaveReviveInvulnerability }));
+            } catch (Exception e) {
+                Logger.Warn($"Colosseum: could not make the revived player invulnerable: {e.GetType().Name}: {e.Message}");
+            }
+        }
+
+        Logger.Info(
+            $"Colosseum trial {_colosseumScene}: local player revived after {waves} waves " +
+            $"(wave {_colosseumLastWaveNumber}) with {health} health"
+        );
+        UiManager.InternalChatBox.AddMessage("Вы возрождены!");
+    }
+
+    /// <summary>
+    /// Show the avatars of remote players that went down in the trial again once they waited enough waves; their
+    /// own client counts the same waves and revives them at the same moment.
+    /// </summary>
+    private void UpdateRemoteWaveRevives() {
+        if (_remoteDownWaveCounts.Count == 0 || _colosseumFinished) {
+            return;
+        }
+
+        List<ushort> revived = null;
+        foreach (var pair in _remoteDownWaveCounts) {
+            if (GetRemainingReviveWaves(pair.Value) == 0) {
+                revived ??= new List<ushort>();
+                revived.Add(pair.Key);
+            }
+        }
+
+        if (revived == null) {
+            return;
+        }
+
+        foreach (var id in revived) {
+            _remoteDownWaveCounts.Remove(id);
+            if (!_downedPlayers.Remove(id)) {
+                continue;
+            }
+
+            var playerObject = _playerManager.GetPlayerObject(id);
+            if (playerObject != null) {
+                playerObject.SetActive(true);
+            }
+
+            Logger.Info($"Colosseum trial {_colosseumScene}: player {id} revived (wave {_colosseumLastWaveNumber})");
+            UiManager.InternalChatBox.AddMessage($"{GetUsername(id)} возвращается в бой");
+        }
+    }
+
+    /// <summary>
+    /// Russian word for "waves" after a number (1 волну, 2 волны, 5 волн).
+    /// </summary>
+    private static string WavesWord(int n) {
+        var mod100 = n % 100;
+        var mod10 = n % 10;
+        if (mod10 == 1 && mod100 != 11) {
+            return "волну";
+        }
+
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+            return "волны";
+        }
+
+        return "волн";
     }
 
     #endregion
