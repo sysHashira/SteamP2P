@@ -35,9 +35,12 @@ $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().Compute
 # Refuse to publish a build number that is not newer than the published one
 $remoteUrl = git -C $root remote get-url $Remote
 if ($remoteUrl -match 'github\.com[/:]([^/]+)/([^/.]+)') {
-    $raw = "https://raw.githubusercontent.com/$($Matches[1])/$($Matches[2])/$Branch/latest.json?t=$([DateTime]::UtcNow.Ticks)"
+    $repo = "$($Matches[1])/$($Matches[2])"
     try {
-        $published = Invoke-RestMethod -Uri $raw -UseBasicParsing
+        # Raw branch files are cached by GitHub's CDN, so read the manifest of the branch's current commit
+        $sha = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/commits/$Branch" -UseBasicParsing `
+            -Headers @{ Accept = "application/vnd.github.sha"; "User-Agent" = "HKMP-publish" }
+        $published = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/$repo/$($sha.Trim())/latest.json" -UseBasicParsing
         if ($published.build -ge $build) {
             throw "Published build $($published.build) is not older than local build ${build}: bump ForkBuild in HKMP/Version.cs"
         }

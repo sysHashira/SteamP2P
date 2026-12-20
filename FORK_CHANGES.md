@@ -291,4 +291,6 @@ installed.
   file is kept as `HKMP.dll.new` and a hidden script moves it in place after the game exits. Restart required.
 - `tools/publish-update.ps1` builds and force-pushes a single commit with `HKMP.dll`, `latest.json` and a README to
   the `updates` branch; it refuses a build number that is not newer than the published one.
-- Fork build bumped to 13.
+- Raw branch files are cached by GitHub's CDN for minutes, so the updater first resolves the branch to its commit
+  through the GitHub API and downloads `latest.json` and `HKMP.dll` from that commit (falls back to the branch).
+- Fork build bumped to 14.

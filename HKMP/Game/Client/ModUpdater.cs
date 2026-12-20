@@ -25,7 +25,18 @@ internal static class ModUpdater {
     /// <summary>
     /// Where the update files are published. Only this fixed location is used.
     /// </summary>
-    private const string BaseUrl = "https://raw.githubusercontent.com/sysHashira/SteamP2P/updates/";
+    private const string RawUrl = "https://raw.githubusercontent.com/sysHashira/SteamP2P/";
+
+    /// <summary>
+    /// GitHub API URL that returns the commit of the "updates" branch. Raw files of a branch are cached by GitHub's
+    /// CDN for minutes (ignoring query strings), so the files are read from that exact commit instead.
+    /// </summary>
+    private const string BranchApiUrl = "https://api.github.com/repos/sysHashira/SteamP2P/commits/updates";
+
+    /// <summary>
+    /// The branch the update files are published on.
+    /// </summary>
+    private const string Branch = "updates";
 
     /// <summary>
     /// Largest DLL that is accepted.
@@ -82,9 +93,27 @@ internal static class ModUpdater {
         try {
             status("Проверка обновлений...");
 
-            // A changing query string avoids stale caches between the game and GitHub
-            var stamp = DateTime.UtcNow.Ticks;
-            using var manifestRequest = UnityWebRequest.Get($"{BaseUrl}latest.json?t={stamp}");
+            // Resolve the branch to its current commit, so the manifest and the DLL come from the same, uncached
+            // commit. If the API is unavailable (e.g. rate limit), fall back to the branch
+            var reference = Branch;
+            using (var commitRequest = UnityWebRequest.Get(BranchApiUrl)) {
+                commitRequest.timeout = 20;
+                commitRequest.SetRequestHeader("Accept", "application/vnd.github.sha");
+                commitRequest.SetRequestHeader("User-Agent", "HKMP-SteamP2P-Updater");
+                yield return commitRequest.SendWebRequest();
+
+                var sha = commitRequest.result == UnityWebRequest.Result.Success
+                    ? commitRequest.downloadHandler.text?.Trim()
+                    : null;
+                if (sha != null && sha.Length == 40) {
+                    reference = sha;
+                } else {
+                    Logger.Info($"Could not resolve the update commit ({commitRequest.error}), using the branch");
+                }
+            }
+
+            var baseUrl = $"{RawUrl}{reference}/";
+            using var manifestRequest = UnityWebRequest.Get($"{baseUrl}latest.json");
             manifestRequest.timeout = 20;
             yield return manifestRequest.SendWebRequest();
 
@@ -122,7 +151,7 @@ internal static class ModUpdater {
                 yield break;
             }
 
-            using var dllRequest = UnityWebRequest.Get($"{BaseUrl}HKMP.dll?t={stamp}");
+            using var dllRequest = UnityWebRequest.Get($"{baseUrl}HKMP.dll");
             dllRequest.timeout = 120;
             var operation = dllRequest.SendWebRequest();
             while (!operation.isDone) {
