@@ -294,3 +294,26 @@ installed.
 - Raw branch files are cached by GitHub's CDN for minutes, so the updater first resolves the branch to its commit
   through the GitHub API and downloads `latest.json` and `HKMP.dll` from that commit (falls back to the branch).
 - Fork build bumped to 14.
+
+## Colosseum of Fools: revive after a number of waves
+- A player who goes down in a trial while a teammate is still standing (see "Spectating in the Colosseum of
+  Fools") now comes back into the running trial after a number of waves, counted from the wave in which they went
+  down: Trial of the Warrior (`Room_Colosseum_Bronze`) 2, Trial of the Conqueror (`Room_Colosseum_Silver`) 5,
+  Trial of the Fool (`Room_Colosseum_Gold`) 7. Dying in wave k means the revive happens when wave k+N starts.
+  The player reappears at the spectated teammate's position with half health and 2 s of invulnerability (the
+  game's own `HeroController.Invulnerable` with blinking). Chat: "Возрождение через N волн" when going down and
+  whenever the count changes, "Вы возрождены!" on the revive.
+- Waves are counted from the `Battle Control` FSM of the Colosseum manager: every state `Wave N` whose number N is
+  higher than the last one seen counts as a new wave (`Wave 24 Loop`, pauses such as `w23 Pause`, `Reset 1`,
+  `Arena ...`, `GC ...` do not count; a state skipped by the network sync does not stop the counting). The state is
+  read from the entity FSM snapshot, which mirrors the scene host's FSM on every client, so the downed player and
+  the teammates count the same waves and no network message is needed (state names confirmed in a Trial of the
+  Fool log: `Wave 1` … `Wave 50`, then `Lancer Battle`, `Final Reset`).
+- Teammates remember the wave count when a remote player's death packet arrives and show that player's avatar
+  again (and count them as standing for enemy scaling, aggro and arena teleport) when the same number of waves has
+  started; chat: "<имя> возвращается в бой".
+- Unchanged: if the trial is won first, the spectator is revived at the end as before; if nobody is left standing,
+  the trial fails with the normal death. Final phases that are not `Wave N` states (e.g. `Lancer Battle`) do not
+  count. Counters are reset on scene change, disconnect, a real death and every revive; dying again after a
+  revive starts a new count. Boss fight spectating is not affected. Each wave start and revive is logged
+  ("Colosseum trial ...: wave N started", "... revived after N waves").
