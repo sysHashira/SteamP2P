@@ -123,13 +123,15 @@ internal class PacketManager {
     /// <param name="packetId">The client packet ID for this data.</param>
     /// <param name="packetData">The packet data instance.</param>
     private void ExecuteClientUpdatePacketHandler(ClientUpdatePacketId packetId, IPacketData packetData) {
-        if (!_clientUpdatePacketHandlers.TryGetValue(packetId, out var handler)) {
-            Logger.Error($"There is no client update packet handler registered for ID: {packetId}");
-            return;
-        }
-
-        // Invoke the packet handler for this ID on the Unity main thread
+        // Fork: look the handler up on the Unity main thread. The handlers are registered there when the connect
+        // event (queued on the main thread before this packet) runs. Looking it up on the network thread lost
+        // packets that arrived right after the server info, such as the skin announcements of other players.
         ThreadUtil.RunActionOnMainThread(() => {
+            if (!_clientUpdatePacketHandlers.TryGetValue(packetId, out var handler)) {
+                Logger.Error($"There is no client update packet handler registered for ID: {packetId}");
+                return;
+            }
+
             try {
                 handler.Invoke(packetData);
             } catch (Exception e) {

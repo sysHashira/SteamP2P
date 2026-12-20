@@ -1036,6 +1036,11 @@ internal class SkinTransferClient {
     /// <summary>
     /// Body files first, then the effect files from small to large, dropping files beyond the size limit.
     /// </summary>
+    /// <summary>
+    /// Files that were already reported as too large, so the warning is not repeated on every check.
+    /// </summary>
+    private static readonly HashSet<string> OversizeLogged = new();
+
     private static void ApplySizeLimit(List<(string Name, byte[] Data)> files) {
         var ordered = files
             .OrderBy(file => Array.FindIndex(BodyFiles,
@@ -1049,7 +1054,16 @@ internal class SkinTransferClient {
         long total = 0;
         foreach (var file in ordered) {
             if (files.Count >= SkinTransferMessage.MaxFiles || total + file.Data.Length > SkinTransferMessage.MaxSkinBytes) {
-                Logger.Warn($"Skin transfer: '{file.Name}' does not fit in the skin size limit, not sent");
+                // The local skin is checked every second: warn once per file and size
+                bool first;
+                lock (OversizeLogged) {
+                    first = OversizeLogged.Add($"{file.Name}:{file.Data.Length}");
+                }
+
+                if (first) {
+                    Logger.Warn($"Skin transfer: '{file.Name}' does not fit in the skin size limit, not sent");
+                }
+
                 continue;
             }
 

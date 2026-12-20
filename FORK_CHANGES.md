@@ -294,3 +294,13 @@ installed.
 - Raw branch files are cached by GitHub's CDN for minutes, so the updater first resolves the branch to its commit
   through the GitHub API and downloads `latest.json` and `HKMP.dll` from that commit (falls back to the branch).
 - Fork build bumped to 14.
+
+## Skin transfer: announcements lost on connect
+- `PacketManager` now looks up client update packet handlers on the Unity main thread, right before
+  invoking them. The handlers are registered there by the connect event, which is queued before any later
+  packet. Before, the lookup ran on the network thread, so the packet that followed the server info
+  (the `PlayerSetting` and `SkinTransfer` data, including the skin announcements of players already on the
+  server) was dropped with "There is no client update packet handler registered". A guest then never got the
+  host's skin and drew the host's effects with the default textures.
+- The "does not fit in the skin size limit" warning is logged once per file instead of on every local skin
+  check (thousands of lines per session).
