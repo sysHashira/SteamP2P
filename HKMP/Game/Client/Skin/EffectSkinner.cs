@@ -64,6 +64,34 @@ internal static class EffectSkinner {
     /// </summary>
     public static Func<string, string, byte[]> NetworkSkinFile;
 
+    /// <summary>
+    /// Forget which files of network skins were missing, called when another file has been downloaded.
+    /// </summary>
+    public static void ForgetMissingNetworkFiles() {
+        var missing = new List<string>();
+        foreach (var pair in SkinTextures) {
+            if (pair.Value == null && pair.Key.StartsWith(NetworkSkinPrefix, StringComparison.Ordinal)) {
+                missing.Add(pair.Key);
+            }
+        }
+
+        foreach (var key in missing) {
+            SkinTextures.Remove(key);
+        }
+
+        // Sprites may have been made from the fallback texture
+        var sprites = new List<(int, string)>();
+        foreach (var key in SkinnedSprites.Keys) {
+            if (key.Item2.StartsWith(NetworkSkinPrefix, StringComparison.Ordinal)) {
+                sprites.Add(key);
+            }
+        }
+
+        foreach (var key in sprites) {
+            SkinnedSprites.Remove(key);
+        }
+    }
+
     // Fork: skin file transfer - end
 
     private static bool _mapStale = true;

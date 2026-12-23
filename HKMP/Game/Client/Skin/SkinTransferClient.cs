@@ -69,6 +69,11 @@ internal class SkinTransferClient {
     private const long ChatMinBytes = 512 * 1024;
 
     /// <summary>
+    /// How often the download of a file is started before giving up on it.
+    /// </summary>
+    private const int MaxDownloadAttempts = 3;
+
+    /// <summary>
     /// Files of the knight body, always sent first.
     /// </summary>
     private static readonly string[] BodyFiles = ["Knight.png", "Sprint.png"];
@@ -156,6 +161,7 @@ internal class SkinTransferClient {
         public SkinFileEntry Entry;
         public string Key;
         public string Display;
+        public int Attempts;
     }
 
     public SkinTransferClient(
@@ -317,6 +323,7 @@ internal class SkinTransferClient {
                     continue;
                 }
 
+                next.Attempts++;
                 _activeFile = next;
                 _activeDownload = new SkinFileDownload(next.Entry.Hash, (int) next.Entry.Size);
                 Logger.Info(
@@ -330,6 +337,15 @@ internal class SkinTransferClient {
         }
 
         if (_activeDownload.IsStalled(now)) {
+            if (_activeFile.Attempts < MaxDownloadAttempts) {
+                // Try again after the other files
+                Logger.Warn($"Skin transfer: download of '{_activeFile.Display}' stalled, trying again later");
+                _downloadQueue.Add(_activeFile);
+                _activeDownload = null;
+                _activeFile = null;
+                return;
+            }
+
             Logger.Warn($"Skin transfer: download of '{_activeFile.Display}' stalled");
             FailActiveDownload();
             return;
@@ -702,6 +718,9 @@ internal class SkinTransferClient {
     }
 
     private void OnFileCached() {
+        // Effects whose file was not there yet were shown as vanilla, look for their files again
+        EffectSkinner.ForgetMissingNetworkFiles();
+
         foreach (var remote in _remoteSkins.Values.ToList()) {
             Advance(remote);
         }
@@ -800,12 +819,16 @@ internal class SkinTransferClient {
             body.SetSprintTexture(sprintTexture);
         }
 
-        _readySkins[manifestKey] = new NetworkPlayerSkin {
+        // The effect key is set right away, so every effect is shown as soon as its own file has arrived
+        var skin = new NetworkPlayerSkin {
             Body = body,
             ManifestKey = manifestKey,
             Name = announce.SkinName,
+            EffectSkinKey = EffectSkinner.NetworkSkinPrefix + manifestKey.Substring(0, 16),
             Files = announce.Files.ToDictionary(file => file.Name, file => file, StringComparer.OrdinalIgnoreCase)
         };
+        _readySkins[manifestKey] = skin;
+        _readyByEffectKey[skin.EffectSkinKey] = skin;
         Logger.Info($"Skin transfer: body textures of skin '{announce.SkinName}' loaded");
 
         foreach (var remote in players) {
@@ -814,12 +837,10 @@ internal class SkinTransferClient {
     }
 
     /// <summary>
-    /// All files of a skin are cached: make its effect textures available to the effect skinner.
+    /// All files of a skin are cached.
     /// </summary>
     private void CompleteSkin(NetworkPlayerSkin skin) {
-        skin.EffectSkinKey = EffectSkinner.NetworkSkinPrefix + skin.ManifestKey.Substring(0, 16);
         skin.Complete = true;
-        _readyByEffectKey[skin.EffectSkinKey] = skin;
         Logger.Info($"Skin transfer: skin '{skin.Name}' is complete ({skin.Files.Count} files)");
     }
 

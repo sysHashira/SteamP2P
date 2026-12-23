@@ -870,8 +870,11 @@ internal class PacketManager {
 
     /// <summary>
     /// The size of the chunks that packets larger than this are split into when sending.
+    /// Fork fix: DTLS adds up to ~40 bytes to a chunk, and Steam P2P only sends datagrams of at most 1200 bytes
+    /// unreliably. With chunks of 1200 bytes the full chunks went out reliably and the rest unreliably, so they
+    /// arrived out of order and every split packet was lost. An encrypted chunk has to stay below 1200 bytes.
     /// </summary>
-    public const int SplitChunkSize = 1200;
+    public const int SplitChunkSize = 1100;
 
     /// <summary>
     /// Handle received data and leftover data and store subsequent leftover data again.

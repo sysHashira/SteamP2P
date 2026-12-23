@@ -83,9 +83,9 @@ internal class SkinTransferMessage : IPacketData {
 
     /// <summary>
     /// Maximum number of blocks in one update packet. With the regular send rate of ~59 packets per second this
-    /// limits a transfer to ~240 KB/s per connection, so gameplay traffic is not starved.
+    /// limits a transfer to ~120 KB/s per connection, so gameplay traffic is not starved.
     /// </summary>
-    public const int MaxBlocksPerPacket = 4;
+    public const int MaxBlocksPerPacket = 2;
 
     /// <summary>
     /// Maximum number of blocks requested in one Request message.

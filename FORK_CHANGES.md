@@ -347,3 +347,13 @@ installed.
 - Server: `ProcessPlayerDisconnect` removed the player from the mapping before `HandlePlayerLeaveScene`, so the
   leave-scene handling (including scene host transfer to remaining players) never ran on disconnect. The removal now
   happens at the end of `HandlePlayerLeaveScene` only.
+
+
+## Packets over 1200 bytes were always lost over Steam P2P (skin files, crowded rooms)
+- Packets over 1200 bytes were split into chunks of 1200 bytes, but DTLS makes such a chunk ~1237 bytes. Steam P2P
+  limits unreliable datagrams to 1200 bytes, so `SteamNative.Send` sent the full chunks reliably and the shorter last
+  chunk unreliably. The chunks arrived out of order and the packet was dropped, every time. For the skin transfer
+  this meant that no file over 1 KB arrived, so guests saw the host's spells with the vanilla textures. Large
+  gameplay packets were affected as well. `PacketManager.SplitChunkSize` is now 1100.
+- Skin transfer: at most 2 blocks per packet (~120 KB/s), a stalled file is tried up to 3 times, and every effect is
+  shown as soon as its own file has arrived instead of after the whole skin.
