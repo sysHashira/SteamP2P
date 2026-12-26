@@ -357,3 +357,11 @@ installed.
   gameplay packets were affected as well. `PacketManager.SplitChunkSize` is now 1100.
 - Skin transfer: at most 2 blocks per packet (~120 KB/s), a stalled file is tried up to 3 times, and every effect is
   shown as soon as its own file has arrived instead of after the whole skin.
+
+## Void Heart cost 5 notches for guests
+- `charmCost_*` is not part of the synchronised save data. A guest gets a fresh `PlayerData` filled with the server's
+  values, so Void Heart kept the default cost of 5 (and Carefree Melody 2 instead of 3). `SaveChanges.UpdateCharmCosts`
+  derives both costs from `royalCharmState` and `grimmChildLevel` when joining and when one of them changes, and
+  recalculates the used notches. The save data mapping and the network format are unchanged.
+- Added the respawn marker names "Respawn Trigger" (Godhome waterways), "Respawn Marker" and "Death Respawn Trigger (1)" to the end of `string-data.json`; without it the
+  respawn point was not saved on the server.

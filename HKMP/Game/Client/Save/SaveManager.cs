@@ -719,6 +719,9 @@ internal class SaveManager {
 
             UpdateSaveWithData(index, value);
         }
+
+        // Fork: the used notches depend on all charm values, so calculate them after everything is set
+        SaveChanges.UpdateCharmCosts(true);
     }
 
     /// <summary>

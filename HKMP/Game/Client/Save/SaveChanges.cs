@@ -15,6 +15,37 @@ namespace Hkmp.Game.Client.Save;
 /// </summary>
 internal class SaveChanges {
     /// <summary>
+    /// Fork: set the notch costs of the two charms whose cost changes during the game. The costs are not part of the
+    /// synchronised save data, so a client that joined with server save data had the costs of a new game: Void Heart
+    /// cost 5 notches instead of 0, and Carefree Melody 2 instead of 3.
+    /// </summary>
+    /// <param name="recalculate">Whether to recalculate the used notches even if no cost changed.</param>
+    public static void UpdateCharmCosts(bool recalculate) {
+        var pd = PlayerData.instance;
+
+        // Royal charm state 4 is Void Heart, below that it is (half of) Kingsoul
+        var royalCost = pd.GetInt("royalCharmState") >= 4 ? 0 : 5;
+        // Grimmchild level 5 means that the troupe was banished, the charm is Carefree Melody
+        var grimmCost = pd.GetInt("grimmChildLevel") >= 5 ? 3 : 2;
+
+        var changed = pd.GetInt("charmCost_36") != royalCost || pd.GetInt("charmCost_40") != grimmCost;
+        if (changed) {
+            Logger.Info($"Updating charm costs: charm 36 costs {royalCost}, charm 40 costs {grimmCost}");
+            pd.SetInt("charmCost_36", royalCost);
+            pd.SetInt("charmCost_40", grimmCost);
+        }
+
+        if (!changed && !recalculate) {
+            return;
+        }
+
+        pd.CalculateNotchesUsed();
+        if (pd.GetInt("charmSlotsFilled") <= pd.GetInt("charmSlots")) {
+            pd.SetBool("overcharmed", false);
+        }
+    }
+
+    /// <summary>
     /// Apply a change in player data from a save update for the given name immediately. This checks whether
     /// the local player is in a scene where the changes in player data have an effect on the environment.
     /// For example, a breakable wall that also opens up in another scene or a stag station being bought.
@@ -27,6 +58,12 @@ internal class SaveChanges {
         // the input for dashing is accepted
         if (name == "hasDash") {
             PlayerData.instance.SetBool("canDash", true);
+            return;
+        }
+
+        // Fork: charm costs are not synchronised, but these values decide the cost of a charm
+        if (name is "royalCharmState" or "grimmChildLevel") {
+            UpdateCharmCosts(false);
             return;
         }
         
